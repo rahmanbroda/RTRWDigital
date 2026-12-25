@@ -1,0 +1,20 @@
+{
+  "name": "RT/RW Digital",
+  "short_name": "RT/RW Digital",
+  "description": "Sistem informasi manajemen dan pelayanan masyarakat tingkat RT/RW.",
+  "lang": "id",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F8FAFC",
+  "theme_color": "#155EEF",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

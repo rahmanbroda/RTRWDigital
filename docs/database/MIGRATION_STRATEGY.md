@@ -1,0 +1,88 @@
+# MIGRATION STRATEGY — DARI schema_mysql_v1.5.sql KE LARAVEL MIGRATIONS
+
+**Status:** rencana Phase 1 (belum ada migration bisnis yang dibuat di Phase 0).
+**Sumber kebenaran:** `schema_mysql_v1.5.sql` (87 tabel) — jangan menyimpang tanpa ADR.
+
+## 1. Prinsip
+
+1. Setiap tabel bisnis dibuat lewat migration Laravel; **DDL mentah tidak dijalankan langsung** di produksi.
+2. Urutan migration mengikuti dependensi FK (basis: Database Design §11.2, disesuaikan).
+3. Nama tabel, kolom, index, unique, FK, CHECK mengikuti SQL v1.5. Perbedaan yang diperlukan
+   (mis. perbaikan temuan audit) harus lewat ADR + catatan revisi.
+4. Migration harus dapat dijalankan ulang dari nol di MySQL 8.0.16+ (`migrate:fresh --seed`).
+5. Seeder idempotent (roles, DCC rules, settings awal).
+
+## 2. Penanganan Kasus Khusus DDL
+
+| Kasus di SQL | Strategi Laravel |
+|---|---|
+| FK sirkular `households.head_resident_id → residents` | Kolom `head_resident_id` BIGINT UNSIGNED NULL dibuat tanpa FK; setelah `residents` dibuat (grup sama) tambah FK via `Schema::table('households', ...)` |
+| FK sirkular `cash_entries.transfer_id → cash_transfers` & `cash_transfers.source_entry_id/destination_entry_id → cash_entries` | Buat `cash_transfers` (tanpa FK entry), buat `cash_entries` (dengan FK `transfer_id`), lalu `Schema::table('cash_transfers')` tambah 2 FK + unique |
+| Self-FK `cash_entries.reversal_of_id`, `letter_attachments.source_attachment_id` | Ditambahkan via `Schema::table` setelah tabel ada |
+| `ALTER TABLE ... ADD COLUMN` (`resident_documents.resident_event_id`, `rws.logo_file_id`, `officer_terms.photo_file_id`, refs ke `stored_files`) | Kolom dimasukkan di `Schema::create`; FK ke `stored_files` ditambahkan di akhir migration grup setelah `stored_files` dibuat |
+| CHECK constraint (74 buah) | Schema builder tanpa API CHECK → `DB::statement('ALTER TABLE ... ADD CONSTRAINT chk_... CHECK (...)')` (guard `if (DB::getDriverName() === 'mysql')`). Tetap tulis test yang membuktikan constraint menolak data invalid |
+| Default `CURRENT_TIMESTAMP` / `ON UPDATE CURRENT_TIMESTAMP` | **Keputusan:** gunakan gaya standar Laravel (nullable timestamps, Eloquent mengisi); kolom waktu non-timestamp (`posted_at`, `verified_at`, dst.) nullable DATETIME. Jangan campur dua gaya |
+| `BINARY(32)` HMAC & sha256 | `$table->binary(...)` panjang 32 (atau raw statement); cast model harus mempertahankan byte |
+| JSON (`rule_config`, `before_data`, `after_data`, `row_payload`, `other_criteria`, `validation_errors`) | `$table->json(...)` + cast `array` |
+| Tabel framework (`sessions`, `cache`, `cache_locks`, `jobs`, `job_batches`, `failed_jobs`, `password_reset_tokens`) | Sudah tersedia dari Laravel + `personal_access_tokens` dari Sanctum |
+| `users` skema v1.5 (tanpa kolom `name`; `household_id` UNIQUE; dst.) | Ganti migration `users` bawaan dengan skema SQL; sesuaikan model `User` (`fillable`, relasi, casts, `HasApiTokens`) |
+| Kolasi | Default koneksi MySQL Laravel `utf8mb4` + `utf8mb4_unicode_ci` — cocok dengan SQL |
+
+## 3. Urutan Migration yang Direncanakan (Phase 1+)
+
+```text
+00 framework (Laravel): cache, cache_locks, jobs, job_batches, failed_jobs, sessions,
+   password_reset_tokens, personal_access_tokens (Sanctum); users(scaffold → diganti)
+01 region_population: rws, rts, houses, households, residents, resident_events, resident_documents
+   (+ FK sirkular households.head_resident_id → residents; resident_documents.resident_event_id)
+02 auth_organization: roles, users (v1.5), user_roles, kk_claims, organization_positions, officer_terms
+03 files_system: stored_files, settings, audit_logs, notifications
+   (+ FK rws.logo_file_id, officer_terms.photo_file_id)
+04 cash_accounts_due_types: cash_accounts, cash_categories, due_types, due_type_rt_targets,
+   due_type_household_targets, due_type_cash_accounts
+05 cash_transfer_entries: cash_transfers, cash_entries, cash_transfer_logs, cash_period_closings,
+   cash_reports, cash_report_lines (+ FK sirkular transfer↔entry)
+06 dues_payments_credit: dues, payments, payment_allocations, payment_logs,
+   household_credit_ledger, credit_allocations
+07 letters: letter_types, letter_type_attachments, letter_templates, letter_number_sequences,
+   letter_requests, letter_revisions, letter_attachments, letter_approvals,
+   letter_issued_documents, letter_logs
+08 article_activity: articles, activity_series, activities, activity_zones, activity_registrations,
+   activity_attendances, activity_photos, activity_followups, minutes
+09 task_complaint_sos: task_types, tasks, task_assignments, task_swaps, task_logs,
+   complaints, complaint_attachments, complaint_logs, sos_requests, sos_logs
+10 dcc_social_aid: data_consistency_rules, data_consistency_findings, social_aid_types,
+   social_aid_eligibility, social_aid_marks, social_aid_applications, social_aid_decisions,
+   social_aid_decision_items, social_aid_distributions, social_aid_logs
+11 p2_import: newcomers, visitors, assets, asset_loans, data_import_batches, data_import_rows
+12 seeds: roles (8 minus keputusan F-02), data_consistency_rules (12), settings awal
+```
+
+Catatan urutan: `users.household_id → households` (grup 01) dan `user_roles/kk_claims → users`.
+Pisahkan pembuatan `users` di grup 02 setelah `households`, atau buat kolom tanpa FK dulu lalu
+`Schema::table` menambah FK — pilih satu dan konsisten. `activities.series_id → activity_series`
+dibuat berurutan dalam grup 08. `letter_approvals.slot_id → letter_type_attachments` tersedia lebih dulu.
+
+## 4. Keputusan Gaya yang Perlu Dijaga Konsisten
+
+- **Timestamps**: nullable DATETIME/TIMESTAMP standar Laravel; jangan campur dengan default DB.
+  Tabel tanpa `updated_at` di SQL (mis. `notifications`, `*_logs`) → `timestamp('created_at')->useCurrent()`.
+- **Nama constraint** mengikuti SQL v1.5 (`fk_*`, `uq_*`, `chk_*`) agar mudah dicocokkan dengan dokumen.
+- Jika temuan audit (F-01 `rt_rejected/printed/cancelled`, F-02 role, dst.) mengubah CHECK/kolom →
+  catat ADR revisi + update dokumen desain.
+
+## 5. Verifikasi Setelah Setiap Grup Migration
+
+1. `php artisan migrate:fresh` di MySQL 8.0.16+ — tanpa error.
+2. Test struktur: jumlah tabel bisnis = 87 (+ tabel framework), FK/UNIQUE penting ada.
+3. Test integritas (Database Design §7): klaim KK ganda ditolak, `dues` unik per periode,
+   `payments.cash_entry_id` unik, transfer pasangan tertaut, nomor surat unik.
+4. Seeder idempotent (jalankan 2× — tidak duplikat).
+5. Backup/restore database development diuji sebelum memasukkan data asli.
+
+## 6. Yang Sengaja Belum Dilakukan di Phase 0
+
+- Tidak ada migration bisnis yang dibuat (baru tabel framework + `personal_access_tokens`).
+- `schema_mysql_v1.5.sql` belum dieksekusi di database mana pun (menunggu MySQL 8.0.16+).
+- Tidak ada perubahan pada dokumen sumber di root repo / `docs/source/`.
+

@@ -1,0 +1,143 @@
+# IMPLEMENTATION ROADMAP — RT/RW DIGITAL
+
+**Basis:** PRD v1.5 §15 (6 tahap) + Phase 0 tambahan untuk fondasi repositori.
+Setiap fase harus lulus gerbang kualitasnya sebelum lanjut; jangan melompati fase.
+
+## Prinsip Eksekusi
+
+1. Satu fase = satu tujuan yang dapat diuji. Tidak ada modul yang dikerjakan "sekalian".
+2. Setiap endpoint punya: FormRequest (validasi), Policy (otorisasi), Service (aturan bisnis +
+   transaksi), Feature test (termasuk kasus lintas RT/negative).
+3. Skema database mengikuti `schema_mysql_v1.5.sql` (lihat `docs/database/MIGRATION_STRATEGY.md`);
+   perubahan skema apa pun harus lewat dokumentasi keputusan (ADR / catatan revisi).
+4. Definition of Done per fitur: kode + tes lulus + dokumentasi API diperbarui + UI terhubung +
+   tidak ada data sensitif di log/respons publik.
+5. Environment target: PHP 8.3+, MySQL 8.0.16+ lokal & server. Tanpa Redis/Node di server.
+
+---
+
+## Phase 0 — Project Foundation ✅ (selesai 26 Desember 2026)
+
+| Deliverable | Status |
+|---|---|
+| Audit PRD, Database Design, SQL schema (`PROJECT_ANALYSIS.md`, `DATABASE_REVIEW.md`) | ✅ |
+| Pemeriksaan environment + `scripts/check-env.php` | ✅ (catatan: MariaDB lokal 10.4.32 di bawah syarat) |
+| Arsitektur terdokumentasi (`ARCHITECTURE.md`, `ADR-0001.md`) | ✅ |
+| Struktur monorepo (apps/api, apps/web, deploy, docs, scripts) | ✅ |
+| Laravel 13.49: MySQL `.env.example`, Sanctum, API `/api/v1`, `/api/health`, `ApiResponse`, `AssignRequestId`, CORS ketat, strict model, Pint, 6 tes lulus | ✅ |
+| Next.js 16.5 static export: App Router TS, Tailwind v4 + shadcn/ui (radix/nova), token warna PRD, `apiFetch` + service layer, `AuthProvider`, PWA manifest, halaman `/`, `/login`, `/portal`; lint + typecheck + build `out/` lulus | ✅ |
+| Dokumentasi pengembangan, roadmap, status proyek | ✅ |
+| Modul bisnis | Sengaja **belum** dibuat |
+
+---
+
+## Phase 1 — Fondasi Data, Autentikasi, Installer, Kependudukan
+
+Tujuan: installer bersih → terkunci; login/role/Policy berjalan; data RT/rumah/KK/warga; registrasi hybrid.
+Prasyarat: **MySQL 8.0.16+ terpasang**, `IDENTITY_ENCRYPTION_KEY` & `IDENTITY_HMAC_KEY` dibuat.
+
+### 1A. Migrations & Model dasar
+- Ganti migration `users` bawaan dengan skema v1.5; sesuaikan model `User` (tanpa kolom `name`; `HasApiTokens`).
+- Migration per grup sesuai MIGRATION_STRATEGY §3: region & population, auth & organization, files/audit/notification, settings; framework tables tetap.
+- Seeder: roles (minus `petugas_keamanan` sampai F-02 diputuskan), settings awal.
+- Enum PHP untuk status (AccountStatus, ResidentStatus, dst.).
+- **Exit:** `php artisan migrate:fresh --seed` di MySQL 8.0.16+ bersih; jumlah/struktur tabel terverifikasi test.
+
+### 1B. Layanan identitas (enkripsi + HMAC) & file privat
+- `IdentityCipher`: enkripsi (AES-256-GCM/kunci terpisah) + `hmac()` blind index + masking helper.
+- `StoredFileService`: validasi MIME konten, batas ukuran, nama acak, disk `local`, catat `stored_files`, endpoint unduh berotorisasi.
+- **Exit:** unit test roundtrip + duplikasi via HMAC; file privat tidak bisa diakses tanpa izin.
+
+### 1C. Autentikasi, Role, Policy (AUT-01..06)
+- Sanctum SPA login/logout/me; rate limit 5/15 menit per akun; `must_change_password` gate (AUT-04); reset oleh pengurus (AUT-06) + audit.
+- `user_roles` + helper scope (`roleCode`, `rtId`, `rwId`); Policy dasar region-scoped.
+- Klaim KK (AUT-02): `kk_claims` existing + `new_household` (lock unik `active_household_id`/`active_claim_hmac`), verifikasi RT; akun bantuan (AUT-03) kata sandi acak tampil sekali.
+- Frontend: login, ganti kata sandi pertama, klaim KK, verifikasi klaim, `AuthProvider` memakai `/api/v1/auth/me` nyata.
+- **Exit:** AC AUT-01..05 lulus (termasuk akun utama kedua KK sama ditolak; akses lintas RT ditolak).
+
+### 1D. Wilayah, Rumah, KK, Warga, Peristiwa (WRG-01..04, 06..08)
+- CRUD RW/RT/rumah/KK/warga dengan `rw_id` konsisten & service validasi (kepala KK anggota household sama, rt di bawah rw sama).
+- Impor CSV/Excel bertahap: unggah → `data_import_batches` → validasi baris → pratinjau → komit; tolak duplikat via HMAC.
+- Peristiwa warga; dampak tagihan dieksekusi di Phase 2 (event dicatat + flag).
+- **Exit:** AC WRG-01..04, WRG-07 lulus; impor campuran invalid/valid bekerja.
+
+### 1E. Web Installer (SYS-01..06)
+- Route `/install` Laravel + lock file + nonce; compatibility check; tulis `.env` (600); runner migrasi/seeder terbatas; Ketua RW pertama; profil RW; lock atomik; 404/403 setelah lock.
+- **Exit:** uji instalasi bersih (PRD §7.14 & §13.8) lulus; kegagalan tengah proses dapat diulang tanpa duplikat.
+
+Urutan aman: **1A → 1B → 1C → 1D → 1E** (installer memakai semuanya).
+
+---
+
+## Phase 2 — Iuran & Keuangan (IUR, KAS)
+
+- Skema: `cash_accounts`, `cash_categories`, `due_types` (+targets), `dues`, `payments`, `payment_allocations`, `household_credit_ledger`, `credit_allocations`, `payment_logs`, `cash_entries`, `cash_transfers`, `cash_transfer_logs`, `cash_period_closings`, `cash_reports`, `cash_report_lines`.
+- Services inti:
+  - `DueGenerator` — job bulanan idempotent (`period_key` unik); insidental P1.
+  - `PaymentService` — catat tunai/transfer; `pending_verification` → verifikasi → 1× `cash_entries` → alokasi tertua → maju maks. 3 bulan → kredit KK; pembalikan/koreksi + alasan + audit.
+  - `CashTransferService` — draft → sent (`transfer_out`, dana perjalanan) → received (`transfer_in`, `transfer_id` sama); tolak/batal dengan pembalikan.
+  - `CashReportService` — rekap bulanan per kategori (PDF/Excel), publikasi rekap Kas RW (agregat), tutup buku per akun.
+- Policy: isolasi kas RT; Bendahara RW read-only kas RT; Warga hanya KK sendiri.
+- Frontend: jenis iuran, tagihan & pembayaran (bukti transfer), tunggakan, kas RW/RT, transfer, rekonsiliasi, laporan.
+- **Exit:** AC IUR-02,03,04,06,07,08,10 dan KAS-01,03,06,07,08,10 lulus dengan data uji; laporan gabungan tidak menggandakan transfer.
+
+---
+
+## Phase 3 — Administrasi Surat (SRT)
+
+- Skema: `letter_types`, `letter_type_attachments`, `letter_templates`, `letter_number_sequences`, `letter_requests`, `letter_revisions`, `letter_attachments`, `letter_approvals`, `letter_issued_documents`, `letter_logs`.
+- **Selesaikan F-01 (status), F-03 (template kanonik), F-05 (approval flags) sebelum mulai.**
+- Services: pengajuan + slot lampiran (validasi tipe/ukuran per slot di backend); alur RT→RW (approval per level & per slot); revisi baru mempertahankan berkas (`source_attachment_id`); alokasi nomor atomik saat `ready_to_sign` (`SELECT ... FOR UPDATE`); PDF (dompdf) dengan kop, nomor, ruang tanda tangan; catat tanda tangan & selesai; arsip/histori.
+- Frontend: jenis surat & slot, form pengajuan, detail/status/timeline, revisi, antrean verifikasi RT/RW, preview & cetak PDF, arsip.
+- **Exit:** AC SRT-01..08 (≥2 lampiran selesai; pengajuan ulang `request_id` sama, `revision_number` baru; nomor resmi hanya saat siap tanda tangan; tombol kirim nonaktif bila slot wajib kosong).
+
+---
+
+## Phase 4 — Artikel, Kegiatan, Ronda, Aduan, Landing Page
+
+- Skema: `articles`, `activity_series`, `activities` (+zones, registrations, attendances, photos, followups, minutes), `task_types`, `tasks`, `task_assignments`, `task_swaps`, `task_logs`, `complaints` (+attachments, logs).
+- Artikel: Markdown disanitasi whitelist (U-04), visibilitas & status, feed publik/dalam, landing page publik (profil, pengurus, artikel, agenda, rekap Kas RW terbit).
+- Kegiatan: CRUD, jadwal berulang (job scheduler, U-01), RSVP, kehadiran, dokumentasi, notulensi, tindak lanjut.
+- Ronda: jadwal manual per periode (KK/individu), penggantian (putuskan F-09), log kejadian, rekap.
+- Aduan: kirim → RT → teruskan RW → tanggapan → selesai/ditolak beralasan; log visible to reporter; tidak tampil publik.
+- **Exit:** AC INF-01..04, UMK-01, PUB-01..03, KGT-01..07, TGS-01..04, ADU-01..04 lulus; tidak ada data pribadi di landing.
+
+---
+
+## Phase 5 — Layanan Tambahan (SOS, DCC, BNS, Status Sistem)
+
+- Skema: `sos_requests`, `sos_logs`, `data_consistency_rules` (seed 12), `data_consistency_findings`, `social_aid_types`, `social_aid_eligibility`, `social_aid_marks`, `social_aid_applications`, `social_aid_decisions`, `social_aid_decision_items`, `social_aid_distributions`, `social_aid_logs`.
+- SOS: tombol konfirmasi + teks keterbatasan; notifikasi in-app (polling ≤30 dtk); status received→acknowledged→handling→completed; histori pelapor.
+- DCC: 12 rule engine di antrean (job harian, U-09), `finding_key` deterministik, review dengan alasan, ekspor CSV, notifikasi pengurus RT.
+- BNS: kelayakan terpisah, usulan → verifikasi RW → keputusan kelurahan (nomor/tanggal/dokumen) → realisasi; tidak ada aksi menetapkan oleh RT/RW; warga lihat status KK sendiri; ekspor terbatas + audit.
+- Status sistem (SYS-08): halaman Ketua RW (DB, queue, scheduler, versi, disk) tanpa rahasia.
+- **Exit:** AC SOS-01..05, DCC-01..05, BNS-02..09 lulus.
+
+---
+
+## Phase 6 — Pilot & UAT
+
+- Pilot 1 RT selama 2 minggu; pelatihan; perbaikan temuan; deployment final LAMP/LEMP (`deploy/` + DEPLOYMENT.md); backup harian + uji restore; panduan upgrade (SYS-10).
+- **Exit (PRD §15):** pengurus mandiri menyelesaikan tugas dasar; seluruh AC P0 lulus; tidak ada cacat tinggi; rekonsiliasi, surat, SOS, BNS, installer lulus uji.
+
+---
+
+## P2 — Setelah MVP Stabil (bukan sekarang)
+
+WhatsApp Business API, payment gateway (QRIS/VA), OTP, multi-RW/SaaS, integrasi DTKS, inventaris (`assets`, `asset_loans`), pendatang & buku tamu (`newcomers`, `visitors`), akun individual anggota keluarga, penugasan umum (TGS-06).
+
+---
+
+## Risiko & Mitigasi Ringkas
+
+| Risiko | Mitigasi |
+|---|---|
+| MariaDB lokal 10.4 tidak memenuhi syarat | Pasang MySQL 8.0.16+ (8.4 LTS) sebelum Phase 1; `scripts/check-env.php` |
+| Kompleksitas transaksi keuangan (alokasi, kredit, transfer tertaut) | Service layer + test skenario AC + row lock; jangan di controller |
+| FK sirkular & CHECK di migration | MIGRATION_STRATEGY §2–§3 + uji di MySQL 8 |
+| Data pribadi (NIK/KK) bocor | Enkripsi + HMAC + masking + policy; jangan log plaintext |
+| Scope creep ke P2 | Ikuti fase; P2 eksplisit ditunda |
+| Perbedaan istilah status PRD vs SQL | Selesaikan F-01 sebelum Phase 3; catat keputusan di ADR |
+
+**Langkah segera setelah Phase 0:** pasang MySQL 8.0.16+ → buat DB & user → isi `.env` → `php scripts/check-env.php` harus 0 gagal → mulai Phase 1A.
+

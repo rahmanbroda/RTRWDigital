@@ -1,0 +1,38 @@
+# ============================================================================
+# RT/RW Digital — root .gitignore
+# (apps/api dan apps/web punya .gitignore sendiri untuk vendor/node_modules/out/.next)
+# ============================================================================
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Editor / IDE
+.idea/
+.vscode/*
+!.vscode/settings.json.example
+*.swp
+
+# Env & secret (jangan pernah di-commit)
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# Logs & temporary
+*.log
+tmp/
+temp/
+
+# Build artefak
+apps/web/out/
+apps/web/.next/
+apps/web/.next_build_cache/
+node_modules/
+apps/api/vendor/
+
+# Backup lokal
+backups/
+*.sql.gz

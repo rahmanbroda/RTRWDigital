@@ -1,0 +1,153 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Design tokens RT/RW Digital — PRD 9.2 Identitas Visual
+ * Primary #155EEF · Success #16A36A · Warning #E9A23B · Danger #DC4545
+ * Background #F8FAFC · Surface #FFFFFF · Text primary #172B4D · Text secondary #64748B
+ * Font: Inter (dimuat lewat next/font di src/app/layout.tsx)
+ */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-sans);
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-heading: var(--font-sans);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+:root {
+  --background: #f8fafc;
+  --foreground: #172b4d;
+  --card: #ffffff;
+  --card-foreground: #172b4d;
+  --popover: #ffffff;
+  --popover-foreground: #172b4d;
+  --primary: #155eef;
+  --primary-foreground: #ffffff;
+  --secondary: #eef2f6;
+  --secondary-foreground: #172b4d;
+  --muted: #eef2f6;
+  --muted-foreground: #64748b;
+  --accent: #e8f0fe;
+  --accent-foreground: #172b4d;
+  --destructive: #dc4545;
+  --destructive-foreground: #ffffff;
+  --success: #16a36a;
+  --success-foreground: #ffffff;
+  --warning: #e9a23b;
+  --warning-foreground: #172b4d;
+  --border: #e2e8f0;
+  --input: #cbd5e1;
+  --ring: #155eef;
+  --chart-1: #155eef;
+  --chart-2: #16a36a;
+  --chart-3: #e9a23b;
+  --chart-4: #dc4545;
+  --chart-5: #64748b;
+  --radius: 0.625rem;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #172b4d;
+  --sidebar-primary: #155eef;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e8f0fe;
+  --sidebar-accent-foreground: #172b4d;
+  --sidebar-border: #e2e8f0;
+  --sidebar-ring: #155eef;
+}
+
+.dark {
+  --background: #0f172a;
+  --foreground: #e2e8f0;
+  --card: #172b4d;
+  --card-foreground: #e2e8f0;
+  --popover: #172b4d;
+  --popover-foreground: #e2e8f0;
+  --primary: #4d8bff;
+  --primary-foreground: #0b1220;
+  --secondary: #1e293b;
+  --secondary-foreground: #e2e8f0;
+  --muted: #1e293b;
+  --muted-foreground: #94a3b8;
+  --accent: #1e293b;
+  --accent-foreground: #e2e8f0;
+  --destructive: #f07171;
+  --destructive-foreground: #0b1220;
+  --success: #34c48a;
+  --success-foreground: #0b1220;
+  --warning: #f0b45c;
+  --warning-foreground: #0b1220;
+  --border: #2b3a55;
+  --input: #3b4a66;
+  --ring: #4d8bff;
+  --chart-1: #4d8bff;
+  --chart-2: #34c48a;
+  --chart-3: #f0b45c;
+  --chart-4: #f07171;
+  --chart-5: #94a3b8;
+  --sidebar: #172b4d;
+  --sidebar-foreground: #e2e8f0;
+  --sidebar-primary: #4d8bff;
+  --sidebar-primary-foreground: #0b1220;
+  --sidebar-accent: #1e293b;
+  --sidebar-accent-foreground: #e2e8f0;
+  --sidebar-border: #2b3a55;
+  --sidebar-ring: #4d8bff;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+    /* PRD 9.1: font isi minimum 16px untuk pengalaman utama */
+    font-size: 16px;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}

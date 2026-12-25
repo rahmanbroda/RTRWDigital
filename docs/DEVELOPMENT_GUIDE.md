@@ -1,0 +1,185 @@
+# DEVELOPMENT GUIDE — RT/RW DIGITAL
+
+Panduan instalasi dan menjalankan project pada komputer development (Windows).
+Dokumen ini ditulis berdasarkan kondisi nyata mesin pengembangan saat Phase 0 (26 Desember 2026).
+
+## 1. Prasyarat
+
+| Software | Versi minimum | Status di mesin ini (26-12-2026) |
+|---|---|---|
+| Git | terbaru | ✅ 2.56.1 |
+| PHP CLI | ≥ 8.3 + ekstensi `pdo_mysql, mbstring, xml, curl, zip, gd, fileinfo, openssl, bcmath, intl` | ✅ 8.3.35 (XAMPP, semua ekstensi ada) |
+| Composer | 2.x | ✅ 2.10.3 |
+| Node.js + npm | Node ≥ 20.9 (dipakai Next 16) | ✅ Node 26.15.0 / npm 11.21.3 |
+| **MySQL** | **8.0.16+** (MariaDB 10.6+ hanya setelah uji kompatibilitas) | ❌ **belum** — yang ada hanya MariaDB 10.4.32 bawaan XAMPP (di bawah syarat) |
+
+Cek otomatis dari root repo:
+
+```powershell
+php scripts/check-env.php
+```
+
+Semua baris harus `OK` sebelum Phase 1 dimulai (saat ini hanya baris database yang `FAIL`).
+
+## 2. Memasang MySQL 8.0.16+ (belum ada di mesin ini)
+
+Pilih salah satu (rekomendasi: **MySQL 8.4 LTS MSI Installer** atau MySQL 8.0.x ≥ 8.0.16):
+
+1. Unduh dari https://dev.mysql.com/downloads/installer/ (Windows MSI).
+2. Saat instalasi pilih "Server only" atau "Custom" (Server + Client), port **3306**.
+   Jika MariaDB XAMPP masih memakai 3306, hentikan service-nya atau pakai port **3307**
+   (lalu sesuaikan `DB_PORT` di `apps/api/.env`).
+3. Set password root yang kuat; catat baik-baik.
+4. Buka **MySQL 8.0 Command Line Client** (atau `mysql -u root -p` dari folder `C:\Program Files\MySQL\MySQL Server 8.x\bin`), lalu buat database + user aplikasi:
+
+```sql
+CREATE DATABASE rt_rw_digital CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'rt_rw_digital'@'localhost' IDENTIFIED BY 'GANTI_DENGAN_PASSWORD_KUAT';
+GRANT ALL PRIVILEGES ON rt_rw_digital.* TO 'rt_rw_digital'@'localhost';
+FLUSH PRIVILEGES;
+```
+
+5. Tambahkan `C:\Program Files\MySQL\MySQL Server 8.x\bin` ke PATH (opsional, agar perintah `mysql`/`mysqldump` tersedia).
+6. Verifikasi: `php scripts/check-env.php` → semua `OK`.
+
+Alternatif: pasang **MariaDB 10.6+** (bukan 10.4) **hanya jika** seluruh migration & query diuji
+kompatibilitasnya (JSON/CHECK berbeda). Untuk MVP, ikuti PRD: MySQL 8.0.16+.
+
+## 3. Setup Backend (Laravel — apps/api)
+
+```powershell
+cd apps/api
+composer install
+copy .env.example .env          # sudah ada .env lokal; file ini tidak di-commit
+php artisan key:generate        # hanya jika APP_KEY masih kosong
+```
+
+Sesuaikan `apps/api/.env`:
+
+```dotenv
+DB_CONNECTION=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3306                 # 3307 bila MySQL di port lain
+DB_DATABASE=rt_rw_digital
+DB_USERNAME=rt_rw_digital
+DB_PASSWORD=password_anda
+APP_URL=http://localhost:8000
+FRONTEND_URL=http://localhost:3000
+SANCTUM_STATEFUL_DOMAINS=localhost:3000,127.0.0.1:3000,localhost,127.0.0.1
+```
+
+Catatan Phase 0:
+- Migration yang ada baru **tabel framework** (users scaffold, cache, jobs, personal_access_tokens).
+  Migration skema bisnis 87 tabel dimulai di Phase 1 (lihat `docs/database/MIGRATION_STRATEGY.md`).
+- `.env` sudah berisi APP_KEY lokal; jangan copy `.env` ini ke server.
+
+Jalankan backend:
+
+```powershell
+php artisan serve --host=127.0.0.1 --port=8000
+```
+
+Uji: buka http://localhost:8000/api/health — harus mengembalikan JSON dengan header `X-Request-ID`.
+`data.status` bernilai `degraded` jika database belum siap (contoh: MySQL belum terpasang).
+
+Test & format:
+
+```powershell
+php artisan test
+php vendor/bin/pint --test   # atau: php vendor/bin/pint  untuk merapikan
+```
+
+## 4. Setup Frontend (Next.js — apps/web)
+
+```powershell
+cd apps/web
+npm install
+copy .env.example .env.local   # sudah ada .env.local lokal berisi NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
+npm run dev
+```
+
+Buka http://localhost:3000 — halaman beranda menampilkan kartu **Status Sistem** yang memanggil
+`GET /api/health` dari backend (pastikan backend berjalan di :8000).
+
+Penting untuk dev lintas port (Sanctum cookie): akses frontend lewat `http://localhost:3000`
+dan backend `http://localhost:8000` (jangan campur `localhost` dengan `127.0.0.1` di browser,
+karena cookie mengikuti host).
+
+Quality check frontend:
+
+```powershell
+npm run lint        # ESLint
+npm run typecheck   # tsc --noEmit (strict)
+npm run build       # static export → folder out/
+```
+
+## 5. Menjalankan Project (2 terminal)
+
+```powershell
+# Terminal 1 — backend
+cd apps/api; php artisan serve --host=127.0.0.1 --port=8000
+
+# Terminal 2 — frontend
+cd apps/web; npm run dev
+```
+
+Atau gunakan helper: `scripts/dev-api.ps1` dan `scripts/dev-web.ps1`.
+
+## 6. Static Export & Pratinjau Produksi
+
+```powershell
+cd apps/web
+npm run build        # menghasilkan apps/web/out/
+```
+
+`out/` berisi `index.html`, folder per rute (`login/`, `portal/`), `manifest.webmanifest`, `_next/*`.
+Untuk pencobaan lokal, sajikan `out/` dengan web server statis apa pun (atau konfigurasi
+`deploy/nginx/*.conf` / `deploy/apache/*.conf` pada server Linux). **Jangan** pakai `next start`
+(script sudah dihapus) — static export tidak memerlukan Node.js.
+
+## 7. Perintah Penting (cheat sheet)
+
+| Tujuan | Perintah |
+|---|---|
+| Cek environment | `php scripts/check-env.php` |
+| Daftar route API | `cd apps/api; php artisan route:list` |
+| Test backend | `cd apps/api; php artisan test` |
+| Rapikan kode PHP | `cd apps/api; php vendor/bin/pint` |
+| Info aplikasi Laravel | `cd apps/api; php artisan about` |
+| Lint FE | `cd apps/web; npm run lint` |
+| Typecheck FE | `cd apps/web; npm run typecheck` |
+| Build static export | `cd apps/web; npm run build` |
+| Tambah komponen shadcn | `cd apps/web; npx shadcn@latest add <nama>` |
+
+## 8. Troubleshooting
+
+| Gejala | Penyebab | Solusi |
+|---|---|---|
+| `/api/health` → `database.status = error` | Database belum ada / kredensial salah / server DB mati | Pasang MySQL 8.0.16+, buat DB & user, cocokkan `.env`, cek `php scripts/check-env.php` |
+| `check-env.php` gagal di baris Database (10.4.32-MariaDB) | MariaDB XAMPP di bawah syarat minimum | Ikuti §2 |
+| `SQLSTATE[HY000] [2002]` koneksi ditolak | MySQL tidak berjalan di port yang dituju | Jalankan service MySQL / sesuaikan `DB_PORT` |
+| Frontend tidak bisa menghubungi API | Backend mati / `.env.local` salah | Pastikan `php artisan serve` jalan; cek `NEXT_PUBLIC_API_BASE_URL`; restart `npm run dev` |
+| CORS/cookie gagal saat login (Phase 1+) | Host tidak konsisten (`localhost` vs `127.0.0.1`) | Gunakan `localhost:3000` dan `localhost:8000`; pastikan `SANCTUM_STATEFUL_DOMAINS` memuat keduanya |
+| `npm run build` gagal unduh Google Font | Tidak ada internet saat build | Build butuh internet sekali untuk `next/font` Inter (atau ganti ke font lokal) |
+| Port 8000/3000 dipakai | Proses lama masih jalan | Hentikan proses pemakai port (`Get-NetTCPConnection -LocalPort 8000`) |
+
+## 9. Konvensi & Referensi
+
+- Analisis kebutuhan: `docs/PROJECT_ANALYSIS.md`
+- Arsitektur: `docs/ARCHITECTURE.md`
+- Review database & temuan: `docs/DATABASE_REVIEW.md`
+- Strategi migration: `docs/database/MIGRATION_STRATEGY.md`
+- Konvensi API: `docs/api/API_CONVENTIONS.md`
+- Konvensi koding: `docs/development/CODING_CONVENTIONS.md`
+- Keputusan arsitektur: `docs/decisions/ADR-0001.md`
+- Roadmap: `docs/IMPLEMENTATION_ROADMAP.md`
+- Status keseluruhan: `PROJECT_STATUS.md`
+
+## 10. Catatan Status Phase 0
+
+- `apps/api/.env` & `apps/web/.env.local` sudah dibuat untuk mesin ini dan **tidak di-commit**.
+- `.env.example` kedua app tersedia tanpa rahasia.
+- Migration bisnis (87 tabel) **belum dibuat** — sengaja; mulai Phase 1 sesuai roadmap.
+- Folder `docs/source/` berisi salinan dokumen sumber v1.5 (asli di root repo tidak disentuh).
+- Paket ZIP database adalah duplikat identik file dokumen (hash SHA-256 sama) + README; tidak perlu diekstrak ulang.
+
