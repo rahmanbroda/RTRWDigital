@@ -9,6 +9,7 @@ use App\Models\ResidentDocument;
 use App\Models\ResidentEvent;
 use App\Models\Rt;
 use App\Models\Rw;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -140,13 +141,14 @@ class RegionPopulationModelTest extends TestCase
     {
         [$rw, $rt, $household, $resident] = $this->makeBase();
         $otherRt = Rt::create(['rw_id' => $rw->id, 'rt_number' => '002']);
+        $recorder = $this->makeUser();
 
         $event = ResidentEvent::create([
             'resident_id' => $resident->id,
             'event_type' => 'move_in',
             'event_date' => '2026-01-15',
             'destination_rt_id' => $otherRt->id,
-            'recorded_by' => 1,
+            'recorded_by' => $recorder->id,
         ]);
 
         $document = ResidentDocument::create([
@@ -155,7 +157,7 @@ class RegionPopulationModelTest extends TestCase
             'document_type' => 'ktp',
             'file_id' => 99,
             'document_date' => '2026-01-16',
-            'uploaded_by' => 1,
+            'uploaded_by' => $recorder->id,
         ]);
 
         $this->assertSame($resident->id, $event->resident?->id);
@@ -167,12 +169,12 @@ class RegionPopulationModelTest extends TestCase
         $this->assertSame($event->id, $document->residentEvent?->id);
         $this->assertTrue($event->documents()->whereKey($document->id)->exists());
 
-        // Relasi User disiapkan (FK database sengaja belum dipasang di Phase 1A.1);
-        // tabel users kosong pada database uji → relasi mengembalikan null.
+        // Relasi User aktif penuh: FK fk_resident_events_recorder &
+        // fk_resident_documents_uploader terpasang di Phase 1A.2.1.
         $this->assertTrue(method_exists($event, 'recorder'));
         $this->assertTrue(method_exists($document, 'uploader'));
-        $this->assertNull($event->recorder);
-        $this->assertNull($document->uploader);
+        $this->assertSame($recorder->id, $event->recorder?->id);
+        $this->assertSame($recorder->id, $document->uploader?->id);
 
         // Tidak ada relasi ke model file yang belum tersedia (StoredFile dibuat Phase 1A.3).
         $this->assertFalse(method_exists($document, 'file'));
@@ -190,7 +192,7 @@ class RegionPopulationModelTest extends TestCase
             'resident_id' => $resident->id,
             'event_type' => 'birth',
             'event_date' => '2026-02-01',
-            'recorded_by' => 7,
+            'recorded_by' => $this->makeUser()->id,
         ]);
         $document = ResidentDocument::create([
             'resident_id' => $resident->id,
@@ -234,5 +236,13 @@ class RegionPopulationModelTest extends TestCase
         ]);
 
         return [$rw, $rt, $household, $resident];
+    }
+
+    private function makeUser(): User
+    {
+        return User::create([
+            'username' => 'pengguna-'.uniqid(),
+            'password' => 'rahasia-uji',
+        ]);
     }
 }

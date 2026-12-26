@@ -1,6 +1,6 @@
 # MIGRATION STRATEGY — DARI schema_mysql_v1.5.sql KE LARAVEL MIGRATIONS
 
-**Status:** Phase 1A.1 selesai — grup 01 (region & population) sudah diimplementasikan (8 migration, 7 model, 33 test; lihat §7). Grup 02+ belum.
+**Status:** Phase 1A.1 (grup 01 region & population) dan Phase 1A.2.1 (grup 02 bagian pertama: `roles`, `users` v1.5, `user_roles`, seeder 7 role, 2 FK users) sudah diimplementasikan — lihat §7 dan §9. Sisa grup 02 (kk_claims, organization_positions, officer_terms) dan grup 03+ belum.
 **Sumber kebenaran:** `schema_mysql_v1.5.sql` (87 tabel) — jangan menyimpang tanpa ADR.
 
 ## 1. Prinsip
@@ -57,7 +57,8 @@ Keputusan pemilik produk atas temuan F-02 — wajib dipatuhi saat seeder dibuat 
    password_reset_tokens, personal_access_tokens (Sanctum); users(scaffold → diganti)
 01 region_population ✅ TERIMPLEMENTASI (Phase 1A.1): rws, rts, houses, households, residents, resident_events, resident_documents
    (+ FK sirkular households.head_resident_id → residents via migration terpisah; resident_documents.resident_event_id)
-02 auth_organization: roles, users (v1.5), user_roles, kk_claims, organization_positions, officer_terms
+02 auth_organization: roles, users (v1.5), user_roles ✅ TERIMPLEMENTASI (Phase 1A.2.1);
+   kk_claims, organization_positions, officer_terms BELUM (Phase 1A.2.2)
 03 files_system: stored_files, settings, audit_logs, notifications
    (+ FK rws.logo_file_id, officer_terms.photo_file_id)
 04 cash_accounts_due_types: cash_accounts, cash_categories, due_types, due_type_rt_targets,
@@ -138,15 +139,15 @@ dibuat berurutan dalam grup 08. `letter_approvals.slot_id → letter_type_attach
 
 | Kolom | Tabel target | Nama constraint (SQL v1.5) | ON DELETE | Diselesaikan di |
 |---|---|---|---|---|
-| `resident_events.recorded_by` | `users.id` | `fk_resident_events_recorder` | RESTRICT | **Phase 1A.2** (setelah `users` v1.5) |
-| `resident_documents.uploaded_by` | `users.id` | `fk_resident_documents_uploader` | SET NULL | **Phase 1A.2** (setelah `users` v1.5) |
+| `resident_events.recorded_by` | `users.id` | `fk_resident_events_recorder` | RESTRICT | ✅ **Phase 1A.2.1** |
+| `resident_documents.uploaded_by` | `users.id` | `fk_resident_documents_uploader` | SET NULL | ✅ **Phase 1A.2.1** |
 | `rws.logo_file_id` | `stored_files.id` | `fk_rws_logo_file` | SET NULL | **Phase 1A.3** (setelah `stored_files`) |
 | `resident_documents.file_id` | `stored_files.id` | `fk_resident_documents_file` | RESTRICT | **Phase 1A.3** (setelah `stored_files`) |
 
 Catatan penting untuk Phase 1A.2/1A.3:
-1. Tabel `users` saat ini masih **scaffold Laravel** — FK `recorded_by`/`uploaded_by` baru dipasang **setelah** migration `users` v1.5 menggantikannya; jangan menambah FK ke tabel scaffold.
+1. Sejak Phase 1A.2.1, tabel `users` sudah memakai skema v1.5 dan FK `recorded_by`/`uploaded_by` sudah terpasang. Jangan menambah FK ke tabel `users` scaffold (sudah tidak ada).
 2. Tabel `stored_files` dibuat di Phase 1A.3 (grup 03); FK `file_id`/`logo_file_id` ditambahkan setelahnya (lihat §2 — pola `Schema::table`).
-3. Test `RegionPopulationSchemaTest::test_deferred_foreign_keys_are_not_installed_yet` harus diperbarui saat FK ditunda mulai dipasang (hapus entri terkait dari daftar `$deferred`).
+3. Test `RegionPopulationSchemaTest` sudah diperbarui: FK `recorded_by`/`uploaded_by` dihapus dari daftar `$deferred` (kini diuji terpasang di `AuthCoreSchemaTest`); yang masih diuji ditunda hanya FK menuju `stored_files`.
 
 ## 8. Perlindungan Database Uji (Review Fix Phase 1A.1)
 
@@ -156,4 +157,24 @@ Catatan penting untuk Phase 1A.2/1A.3:
 - **Simulasi override (hasil nyata)**: env `DB_DATABASE=rt_rw_digital` diekspor sementara untuk seluruh suite → tetap **80 tes lulus / 964 assertion** di `rt_rw_digital_test` (preflight mengonfirmasi `SELECT DATABASE()` = `rt_rw_digital_test`); sebelum/sesudah simulasi dev `rt_rw_digital` tetap **17 tabel & 12 migrasi `Ran`** (tanpa migration/refresh); env sementara dihapus setelahnya.
 - **Test guard**: `tests/Unit/TestDatabaseSafetyGuardTest.php` (13 test — positif + negatif config/aktual/URL/environment, tanpa koneksi DB) dan `tests/Feature/DatabaseSafetyGuardTest.php` (3 test — urutan preflight sebelum bootstrap trait lewat `TraitBootstrapProbe`, preflight positif koneksi aktual, verifikasi `force="true"` + `<server>` pada phpunit.xml).
 - **Metadata lengkap**: `RegionPopulationSchemaTest::test_full_column_metadata_matches_schema_and_timestamp_policy` memeriksa `column_type` (+panjang VARCHAR/CHAR), `data_type`, nullability, default value, auto_increment, unsigned, tipe date/timestamp, HMAC `binary(32)`, ciphertext `text` untuk seluruh kolom 7 tabel. Keputusan timestamp §4 (nullable tanpa default DB vs `created_at` `CURRENT_TIMESTAMP`) diuji eksplisit — perbedaan yang disengaja terhadap teks DDL v1.5.
+
+## 9. Status Implementasi Phase 1A.2.1 (Grup 02 Bagian Pertama — Auth Core)
+
+**Grup 02 bagian pertama `auth_core` — selesai (Phase 1A.2.1, branch `feat/phase-1a.2.1-auth-core`, menunggu review sebelum 1A.2.2):**
+
+| # | Migration | Tabel / objek |
+|---|---|---|
+| 1 | `2026_12_26_200001_create_roles_table` | `roles` (7 kolom, unique `uq_roles_code`) |
+| 2 | `2026_12_26_200002_alter_users_table_to_v15_schema` | `users` v1.5: konversi scaffold → 19 kolom (hapus `name`; guard fail-closed bila `users` berisi data); unique `uq_users_email`/`uq_users_household`/`uq_users_username`/`uq_users_phone_hmac`; index `idx_users_status`; FK `fk_users_household` (RESTRICT), `fk_users_created_by` (SET NULL); CHECK `chk_users_status` |
+| 3 | `2026_12_26_200003_create_user_roles_table` | `user_roles` (11 kolom); unique `uq_user_role_scope`; index `idx_user_roles_user_status`/`_rt`/`_rw`; 5 FK (`fk_user_roles_user`, `_role`, `_rw`, `_rt` RESTRICT; `_assigned_by` SET NULL); CHECK `chk_user_roles_dates`, `chk_user_roles_status` |
+| 4 | `2026_12_26_200004_add_users_foreign_keys_to_region_population_tables` | Menyelesaikan 2 FK tertunda Phase 1A.1: `fk_resident_events_recorder` (`recorded_by → users.id`, RESTRICT) dan `fk_resident_documents_uploader` (`uploaded_by → users.id`, SET NULL) |
+
+- **Model & factory**: `Role` dan `UserRole` baru; `User` disesuaikan ke skema v1.5 (tanpa `name`; `HasApiTokens`, `SoftDeletes`, `$fillable`, cast, relasi, `$hidden` untuk `password`/`remember_token`/`phone_ciphertext`/`phone_hmac`); `UserFactory` memakai `username` tanpa `name`; tidak ada accessor enkripsi identitas (Phase 1B).
+- **Seeder**: `RoleSeeder` mengisi tepat 7 role MVP sesuai §2.2 lewat `updateOrCreate` pada unique `code` (idempotent); `DatabaseSeeder` hanya memanggil `RoleSeeder` dan tidak membuat user dummy. Role `petugas_keamanan` tidak dibuat.
+- **Timestamp**: `roles`, `users`, `user_roles` memakai `$table->timestamps()` nullable tanpa default DB sesuai §4 (keputusan disengaja; `users.created_at`/`updated_at` mewarisi bentuk scaffold).
+- **Keterbatasan MySQL (didokumentasikan, baseline tidak diubah)**: `uq_user_role_scope (user_id, role_id, rw_id, rt_id, assignment_status)` memuat kolom nullable `rw_id`/`rt_id`. MySQL menganggap NULL berbeda pada unique index, sehingga penugasan ber-scope NULL (role RW/global) tidak ter-deduplikasi otomatis oleh index; aturan duplikasi scope **wajib** ditegakkan di Service Layer (Phase 1C). Diuji eksplisit di `AuthCoreIntegrityTest`.
+- **FK belum selesai**: hanya FK menuju `stored_files` (`rws.logo_file_id`, `resident_documents.file_id`) yang tetap ditunda ke Phase 1A.3.
+- **Test baru (29)**: `AuthCoreSchemaTest` (11 — struktur/kolom/metadata/index/FK/CHECK), `AuthCoreModelTest` (7 — model/cast/hidden/SoftDeletes/Sanctum/relasi), `AuthCoreIntegrityTest` (8 — FK/CHECK/unique/aturan hapus + batasan NULL), `RoleSeederTest` (3 — tepat 7 role, idempotent, tanpa `petugas_keamanan`). Total suite: **109 tes lulus / 1363 assertion** di `rt_rw_digital_test`; `pint --test` lulus; `php -l` seluruh file PHP perubahan lolos.
+- **Verifikasi dev `rt_rw_digital`** (aditif, non-destruktif): koneksi aktif MySQL 8.4.13, `SELECT DATABASE()` = `rt_rw_digital`; **19 tabel**, **16 migration `Ran`** (batch 1–3). `RoleSeeder` dijalankan spesifik 2× via `php artisan db:seed --class=RoleSeeder`: eksekusi 1 menghasilkan 7 role (id 1–7); eksekusi 2 tetap 7 role dengan id/isi/timestamp identik (SHA-256 baris sama), tanpa duplikasi, `petugas_keamanan` tidak ada, `users` tetap kosong. `migrate:fresh`/`rollback` tidak dijalankan di dev (hanya di `rt_rw_digital_test` pada verifikasi sebelumnya).
+- **Belum termasuk 1A.2.1**: `kk_claims`, `organization_positions`, `officer_terms` (Phase 1A.2.2); enum PHP; endpoint/controller/service auth.
 
