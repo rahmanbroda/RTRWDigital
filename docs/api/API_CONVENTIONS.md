@@ -79,6 +79,10 @@ API kustom dibuat. Klien frontend (`ApiError`) sudah menangani kedua bentuk.
 - Sanctum SPA cookie/session (satu top-level domain). Tidak ada Bearer token untuk MVP.
 - Alur: `GET /sanctum/csrf-cookie` → `POST /api/v1/auth/login` → cookie sesi + XSRF-TOKEN;
   frontend `apiFetch()` otomatis mengirim `credentials: include` dan header `X-XSRF-TOKEN`.
+- Backend: middleware stateful Sanctum diaktifkan lewat `$middleware->statefulApi()` di
+  `apps/api/bootstrap/app.php` (cara Laravel 13). Frontend: `fetchCsrfCookie()`
+  (`apps/web/src/lib/api/client.ts`) dipanggil sekali sebelum login (Phase 1) agar cookie
+  `XSRF-TOKEN` tersedia sebelum request POST.
 - Otorisasi per endpoint: Laravel Policy/Gate (role + scope RT/RW + kepemilikan).
   Frontend hanya menyembunyikan menu (UX); bukan kontrol keamanan.
 - Rate limit: login 5 percobaan gagal / 15 menit per akun (+ IP bila perlu), endpoint

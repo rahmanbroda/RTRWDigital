@@ -153,7 +153,7 @@ request ID masuk ke konteks Log (PRD §11).
 
 ## 6. Database (MySQL)
 
-- Target **MySQL 8.0.16+**, InnoDB, `utf8mb4` / `utf8mb4_unicode_ci` (default koneksi Laravel sudah sama).
+- Target **MySQL 8.0.16+** — satu-satunya database yang didukung (ADR-0002; MariaDB ditolak) — InnoDB, `utf8mb4` / `utf8mb4_unicode_ci` (default koneksi Laravel sudah sama).
 - Waktu disimpan **UTC** (`APP_TIMEZONE=UTC`); tampilan `Asia/Jakarta` diformat di frontend (`lib/format.ts`).
 - Skema bisnis 87 tabel (lihat `docs/DATABASE_REVIEW.md`) — belum dibuat di Phase 0.
 - Driver session/cache/queue: database (tanpa Redis, cocok LAMP/LEMP).
@@ -195,7 +195,7 @@ request ID masuk ke konteks Log (PRD §11).
   dulu; jangan mengandalkan static export untuk menegakkan lock).
 - Status instalasi = file lock (mis. `storage/app/install.lock`) + belum ada admin awal.
   Setelah lock, semua route installer → 404/403 (target ≤200 ms).
-- Langkah (PRD §7.14): compatibility check (PHP ≥8.3, 10 ekstensi, MySQL/MariaDB, izin tulis,
+- Langkah (PRD §7.14): compatibility check (PHP ≥8.3, 10 ekstensi, **MySQL ≥ 8.0.16 — MariaDB ditolak (ADR-0002)**, izin tulis,
   upload ≥10M, memori ≥256M) → form konfigurasi (DB, SMTP opsional, domain/session Sanctum) →
   uji koneksi DB → tulis `.env` (target permission 600, APP_KEY baru) → runner migrasi/seeder
   terbatas (tanpa shell bebas dari input) → akun Ketua RW pertama → profil RW → lock atomik.

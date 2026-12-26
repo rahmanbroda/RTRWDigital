@@ -6,11 +6,15 @@
 #
 # Yang dilakukan script ini:
 #   1. Meminta password root MySQL 8 (input tersembunyi, tidak disimpan ke disk).
-#   2. Membuat database `rt_rw_digital` (utf8mb4 / utf8mb4_unicode_ci) bila belum ada.
-#   3. Membuat/menyetel user 'rt_rw_digital'@'localhost' dengan password acak kuat
-#      (hanya diberi akses ke database rt_rw_digital).
-#   4. Menulis DB_USERNAME/DB_PASSWORD ke apps/api/.env (file ini TIDAK di-commit).
-#   5. Memverifikasi dengan `php scripts/check-env.php`.
+#   2. Sebelum membuat/mengubah apa pun, memeriksa identitas server:
+#      hanya MySQL resmi (VERSION() + @@version_comment) versi >= 8.0.16;
+#      MariaDB, Percona, produk/fork lain, atau identitas tak jelas DITOLAK
+#      (exit 1) — aturan sama dengan scripts/check-env.php (DatabaseServerValidator, ADR-0002).
+#   3. Membuat database `rt_rw_digital` dan `rt_rw_digital_test` (utf8mb4) bila belum ada.
+#   4. Membuat/menyetel user 'rt_rw_digital'@'localhost' dengan password acak kuat
+#      (hanya diberi akses ke database rt_rw_digital dan rt_rw_digital_test).
+#   5. Menulis DB_USERNAME/DB_PASSWORD ke apps/api/.env (file ini TIDAK di-commit).
+#   6. Memverifikasi dengan `php scripts/check-env.php`.
 #
 # Script ini idempotent: aman dijalankan ulang (database & user tidak dihapus).
 # ============================================================================
@@ -53,19 +57,68 @@ function Invoke-MysqlRoot([string]$sql) {
     }
 }
 
-# 3. Uji koneksi root + versi server
+# 3. Uji koneksi root + validasi engine & versi SEBELUM mengubah apa pun.
+#    Keputusan database (ADR-0002): hanya MySQL 8.0.16+; MariaDB ditolak.
 try {
-    $version = (Invoke-MysqlRoot 'SELECT VERSION();') | Select-Object -First 1
-    Write-Host "Terhubung ke server : $version"
+    $info = (Invoke-MysqlRoot 'SELECT VERSION(), @@version_comment;') | Select-Object -First 1
 }
 catch {
     Write-Host "Gagal terhubung sebagai root: $_" -ForegroundColor Red
-    Write-Host "Pastikan service MySQL84 berjalan dan password benar."
+    Write-Host "Pastikan service MySQL berjalan dan password benar."
     exit 1
 }
-if ($version -notmatch '^8\.') {
-    Write-Host "Peringatan: versi server bukan MySQL 8.x ($version). PRD meminta MySQL 8.0.16+." -ForegroundColor Yellow
+$infoParts = @($info -split "`t")
+$serverVersion = ''
+if ($infoParts.Count -ge 1) { $serverVersion = $infoParts[0].Trim() }
+$versionComment = ''
+if ($infoParts.Count -ge 2) { $versionComment = $infoParts[1].Trim() }
+
+# Aturan identik dengan App\Support\Environment\DatabaseServerValidator (check-env.php).
+$combinedInfo = ("$serverVersion $versionComment").ToLower()
+if ($combinedInfo.Trim() -eq '') {
+    Write-Host "DITOLAK: identitas server database kosong (VERSION()/@@version_comment)." -ForegroundColor Red
+    exit 1
 }
+if ($combinedInfo -match 'mariadb') {
+    Write-Host "DITOLAK: MariaDB terdeteksi ($serverVersion | $versionComment) - TIDAK didukung (ADR-0002)." -ForegroundColor Red
+    Write-Host "Proyek RT/RW Digital hanya mendukung MySQL resmi 8.0.16+ (lihat docs/decisions/ADR-0002-MYSQL-ONLY.md)."
+    exit 1
+}
+if ($combinedInfo -match 'percona') {
+    Write-Host "DITOLAK: Percona terdeteksi ($serverVersion | $versionComment) - bukan MySQL resmi (ADR-0002)." -ForegroundColor Red
+    Write-Host "Proyek RT/RW Digital hanya mendukung MySQL resmi 8.0.16+ (lihat docs/decisions/ADR-0002-MYSQL-ONLY.md)."
+    exit 1
+}
+# Allowlist komentar produk resmi MySQL (pencocokan AWALAN, case-sensitive) —
+# aturan sama dengan App\Support\Environment\DatabaseServerValidator.
+$officialVersionComments = @(
+    'MySQL Community Server - GPL',
+    'MySQL Enterprise Server - Commercial',
+    'MySQL Cluster Community Server - GPL'
+)
+$isOfficialMysql = $false
+foreach ($officialComment in $officialVersionComments) {
+    if ($versionComment.StartsWith($officialComment, [System.StringComparison]::Ordinal)) {
+        $isOfficialMysql = $true
+        break
+    }
+}
+# Teks yang sekadar memuat kata "MySQL" tidak cukup (mis. "Not MySQL Compatible Database Server").
+if (-not $isOfficialMysql) {
+    Write-Host "DITOLAK: produk database tidak dapat dipastikan sebagai MySQL resmi (@@version_comment: '$versionComment')." -ForegroundColor Red
+    Write-Host "Hanya pola resmi MySQL (Community/Enterprise/Cluster) 8.0.16+ yang didukung (ADR-0002)."
+    exit 1
+}
+if ($serverVersion -notmatch '^([0-9]+\.[0-9]+\.[0-9]+)') {
+    Write-Host "DITOLAK: versi server database tidak dapat dibaca ($serverVersion)." -ForegroundColor Red
+    exit 1
+}
+$numericVersion = $Matches[1]
+if ([version]$numericVersion -lt [version]'8.0.16') {
+    Write-Host "DITOLAK: MySQL $numericVersion terdeteksi; minimum yang didukung adalah MySQL 8.0.16 (ADR-0002)." -ForegroundColor Red
+    exit 1
+}
+Write-Host "Server database     : MySQL resmi $numericVersion ($versionComment) - memenuhi syarat"
 
 # 4. Password acak untuk user aplikasi (huruf+angka, 32 karakter)
 $chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
@@ -77,14 +130,16 @@ $appPwd = -join ($bytes | ForEach-Object { $chars[$_ % $chars.Length] })
 # 5. Buat database + user aplikasi (idempotent)
 $sql = @"
 CREATE DATABASE IF NOT EXISTS rt_rw_digital CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE DATABASE IF NOT EXISTS rt_rw_digital_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER IF NOT EXISTS 'rt_rw_digital'@'localhost' IDENTIFIED BY '$appPwd';
 ALTER USER 'rt_rw_digital'@'localhost' IDENTIFIED BY '$appPwd';
 GRANT ALL PRIVILEGES ON rt_rw_digital.* TO 'rt_rw_digital'@'localhost';
+GRANT ALL PRIVILEGES ON rt_rw_digital_test.* TO 'rt_rw_digital'@'localhost';
 FLUSH PRIVILEGES;
 "@
 try {
     Invoke-MysqlRoot $sql | Out-Null
-    Write-Host "Database 'rt_rw_digital' dan user 'rt_rw_digital'@'localhost' siap (password acak, tidak ditampilkan)."
+    Write-Host "Database 'rt_rw_digital' + 'rt_rw_digital_test' dan user 'rt_rw_digital'@'localhost' siap (password acak, tidak ditampilkan)."
 }
 catch {
     Write-Host "Gagal membuat database/user: $_" -ForegroundColor Red

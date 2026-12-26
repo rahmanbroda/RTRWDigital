@@ -54,7 +54,8 @@ class HealthController extends Controller
                 'driver' => (string) $driver,
             ];
 
-            if (in_array($driver, ['mysql', 'mariadb'], true)) {
+            // MySQL adalah satu-satunya database yang didukung (ADR-0002).
+            if ($driver === 'mysql') {
                 $version = DB::selectOne('SELECT VERSION() AS version')->version ?? null;
                 if (is_string($version)) {
                     $result['version'] = $version;

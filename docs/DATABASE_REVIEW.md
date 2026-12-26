@@ -2,7 +2,9 @@
 
 **Objek audit:** `schema_mysql_v1.5.sql` (1.825 baris), dicek silang dengan `DATABASE_DESIGN_RT_RW_Digital_v1.5.md` dan `PRD_RT_RW_Digital_v1.5.md`.
 **Tanggal:** 26 Desember 2026
-**Metode:** pembacaan penuh + analisis statis (regex/penghitungan). **SQL tidak dijalankan pada database berisi data penting.** SQL juga belum dieksekusi pada MariaDB lokal karena versinya di bawah syarat minimum (lihat §6).
+**Metode:** pembacaan penuh + analisis statis (regex/penghitungan). **SQL tidak dijalankan pada database berisi data penting.** Saat audit (Phase 0) MySQL 8 belum terpasang; seluruh referensi MariaDB di dokumen ini adalah catatan historis audit terhadap dokumen sumber v1.5.
+
+> **Keputusan database (Phase 0.1):** Pemilik produk menetapkan **MySQL 8.0.16+ sebagai satu-satunya database** — lihat `docs/decisions/ADR-0002-MYSQL-ONLY.md`. MariaDB tidak didukung, sehingga baris-baris perbandingan MariaDB di dokumen ini tidak berlaku operasional. Dokumen sumber v1.5 tidak diubah.
 
 Legenda status: ✅ valid (statis) · 🟡 valid dengan catatan · ⚠️ perlu keputusan · ❌ masalah/belum tervalidasi runtime.
 
@@ -48,9 +50,9 @@ Legenda status: ✅ valid (statis) · 🟡 valid dengan catatan · ⚠️ perlu 
 | ID | Tingkat | Temuan | Dampak | Rekomendasi | Status |
 |---|---|---|---|---|---|
 | F-01 | Menengah | `letter_requests.current_status` CHECK hanya: `draft, submitted, rt_review, revision_required, rt_approved, rw_review, rw_rejected, ready_to_sign, signed, completed, closed`. PRD memakai istilah **Ditolak RT**, **Dicetak**, **Dibatalkan** yang tidak ada padanannya | Tidak bisa menyimpan status "ditolak RT" di level permohonan; "dicetak"/"dibatalkan" tidak terlacak | Tambah nilai `rt_rejected`, `printed`, `cancelled` pada CHECK di skema v1.6 (migration Phase 3), atau tetapkan mapping resmi (mis. `closed` = dibatalkan) dan catat di dokumen desain | ⚠️ Keputusan sebelum Phase 3 |
-| F-02 | Rendah | Role `petugas_keamanan` di-seed tetapi tidak ada di PRD §6.1/§6.3 | Hak akses tidak terdefinisi; berpotensi salah otorisasi bila dipakai | Definisikan kewenangannya di PRD v1.6 atau hapus dari seed; sementara jangan berikan izin apa pun | ⚠️ Keputusan |
+| F-02 | Rendah | Role `petugas_keamanan` di-seed tetapi tidak ada di PRD §6.1/§6.3 | Hak akses tidak terdefinisi; berpotensi salah otorisasi bila dipakai | **✅ Diputuskan (Phase 0.1.1):** MVP hanya memakai **tujuh role** PRD (`ketua_rw`, `sekretaris_rw`, `bendahara_rw`, `ketua_rt`, `sekretaris_rt`, `bendahara_rt`, `warga`); `petugas_keamanan` TIDAK dibuat di seeder MVP, tidak diberi permission, tidak dipakai otorisasi; dipertimbangkan kembali nanti setelah definisi tugas & matriks akses disetujui. Penyesuaian seed 8→7 dilakukan di seeder Phase 1A — `schema_mysql_v1.5.sql` (arsip baseline) TIDAK diubah. Aturan: `docs/database/MIGRATION_STRATEGY.md` §2.2 | ✅ Keputusan ditetapkan — diterapkan di seeder Phase 1A |
 | F-03 | Rendah | `letter_types.template_body` (LONGTEXT) + tabel `letter_templates.template_content` | Dua sumber template bisa beda isi | Tetapkan `letter_templates` sebagai kanonik; kolom `template_body` tidak dipakai (atau di-drop di v1.6) | ⚠️ Keputusan (Phase 3) |
-| F-04 | Rendah | `settings.is_secret` ada padahal PRD melarang rahasia disimpan di `settings` | Risiko menyimpan rahasia di DB | Pertahankan kolom hanya untuk penanda metadata nonrahasia, atau hapus di v1.6; kunci enkripsi/HMAC tetap di `.env` | ⚠️ Kebijakan |
+| F-04 | Rendah | `settings.is_secret` ada padahal PRD melarang rahasia disimpan di `settings` | Risiko menyimpan rahasia di DB | **✅ Diputuskan (Phase 0.1):** tabel `settings` DILARANG menyimpan password, token, API key, maupun kunci enkripsi; `is_secret` hanya metadata; semua credential & kunci lewat environment/konfigurasi server; tidak disimpan di DB atau dicetak ke log. Aturan lengkap: `docs/database/MIGRATION_STRATEGY.md` (Aturan tabel `settings` & rahasia) | ✅ Keputusan ditetapkan — aturan wajib dipatuhi di Phase 1 |
 | F-05 | Rendah | `letter_types.approval_rt_required`/`approval_rw_required` berpotensi menonaktifkan alur wajib RT→RW (PRD: semua surat lewat RT lalu RW) | Surat bisa lolos tanpa persetujuan | Tetapkan semantik: flag hanya untuk tahapan tambahan, atau abaikan; service wajib menegakkan RT→RW | ⚠️ Keputusan (Phase 3) |
 | F-06 | Rendah | "Hanya satu `is_default` per `due_type_id`" tidak bisa dijamin UNIQUE (kolom `is_default` 0/1) | Bisa ada 2 kas default | Validasi di Service Layer saat simpan; (opsional) unique index parsial tidak didukung MySQL → pakai service + test | ✅ Diterima (service rule) |
 | F-07 | Rendah | Tidak ada constraint "maks. 1 akun kas scope `rw` per RW" / "1 kas `rt` per RT" | Bisa dibuat akun kas ganda | Service Layer rule saat pembuatan kas; pertimbangkan generated column + UNIQUE di v1.6 | ✅ Diterima (service rule) |
@@ -75,7 +77,7 @@ Legenda status: ✅ valid (statis) · 🟡 valid dengan catatan · ⚠️ perlu 
 | Status bansos | §7.12: calon, diusulkan, diteruskan, ditolak_rw, perlu_perbaikan, ditetapkan_kelurahan, tidak_ditetapkan, direalisasikan | ringkas | `candidate, proposed, forwarded, rejected_rw, needs_revision, selected_by_village, not_selected, realized, closed` | ✅ mapping 1:1 + `closed` |
 | Status aduan | diterima, diproses, selesai, ditolak | ringkas | `received, in_progress, forwarded, waiting_info, resolved, rejected, closed` | ✅ superset |
 | Status SOS | diterima → ditangani → selesai | ringkas | `received, acknowledged, handling, completed, cancelled` | ✅ |
-| Role | 7 role aplikasi + publik + pengelola teknis | — | 8 seed (+`petugas_keamanan`) | ⚠️ F-02 |
+| Role | 7 role aplikasi + publik + pengelola teknis (non-role) | — | 8 seed (+`petugas_keamanan`) | ✅ Keputusan Phase 0.1.1 (F-02): MVP hanya 7 role — seeder Phase 1A mengisi 7 role tanpa `petugas_keamanan`; SQL v1.5 arsip tidak diubah |
 | Kategori kas | contoh di §7.4 | kategori per akun/RW | `cash_categories` | ✅ |
 | Aturan `max_advance_months` | maks. 3 bulan (IUR-08) | — | CHECK `<= 3` + default 3 | ✅ |
 | `letter_types` approval flags | semua surat RT→RW wajib | flags ada | flags ada | ⚠️ F-05 |
@@ -113,6 +115,6 @@ Rinci di `docs/database/MIGRATION_STRATEGY.md`. Ringkasan risiko utama:
 5. Jalankan seeder role + DCC rule; verifikasi 87 tabel bisnis + tabel framework ada; uji skenario integritas (Bab 7 Database Design): klaim KK ganda ditolak, tagihan unik per periode, pembayaran membuat 1 entri kas, transfer menghasilkan pasangan tertaut, nomor surat tidak bentrok.
 6. Uji backup & restore sebelum data asli dimasukkan.
 
-**Catatan environment saat audit:** MariaDB XAMPP 10.4.32 (port 3306) **tidak memenuhi syarat minimum** dan sengaja tidak dipakai menjalankan DDL.
+**Catatan environment saat audit:** MariaDB XAMPP 10.4.32 (port 3306) tidak memenuhi syarat minimum dan sengaja tidak dipakai menjalankan DDL (historis — sejak Phase 0.1 development memakai MySQL 8.4.13; MariaDB tidak didukung, ADR-0002).
 
 
