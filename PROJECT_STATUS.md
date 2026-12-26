@@ -7,7 +7,7 @@
 | Area | Status |
 |---|---|
 | Audit dokumen (PRD, DB Design, SQL) | ✅ selesai (`docs/PROJECT_ANALYSIS.md`, `docs/DATABASE_REVIEW.md`) |
-| Pemeriksaan environment | ✅ selesai (⚠️ MySQL 8.0.16+ belum terpasang — hanya MariaDB 10.4.32) |
+| Pemeriksaan environment | ✅ selesai — MySQL 8.4.13 terpasang (service `MySQL84`, port 3306); kredensial `.env` menunggu disesuaikan |
 | Arsitektur & keputusan | ✅ terdokumentasi (`docs/ARCHITECTURE.md`, `ADR-0001.md`) |
 | Struktur monorepo | ✅ tersedia |
 | Backend Laravel | ✅ terinisialisasi & berjalan (tanpa modul bisnis) |
@@ -30,7 +30,8 @@
 - [x] Static export berhasil diuji (`apps/web/out/` berisi index/login/portal/404/manifest, ±1 MB)
 - [x] Dokumentasi pengembangan & roadmap tersedia
 - [x] Tidak ada modul bisnis yang dibuat tergesa-gesa
-- [ ] MySQL 8.0.16+ terpasang di mesin development (**aksi pemilik proyek** — lihat DEVELOPMENT_GUIDE §2)
+- [x] MySQL 8.4.13 terpasang (service `MySQL84`, port 3306)
+- [ ] Kredensial database diisi di `apps/api/.env` (database & user dibuat manual oleh pemilik) dan `php scripts/check-env.php` 0 gagal (**aksi pemilik proyek** — lihat DEVELOPMENT_GUIDE §2)
 
 ## Temuan yang Perlu Keputusan Pemilik Produk
 
@@ -61,17 +62,17 @@
 | Tailwind CSS | 4.3.3 |
 | shadcn CLI | 4.24.1 (preset radix-nova, paket `shadcn`, `radix-ui`, `cn`) |
 | Git | 2.56.1 |
-| Database lokal | ⚠️ MariaDB 10.4.32 (XAMPP) — **di bawah syarat; MySQL 8.0.16+ belum ada** |
+| Database lokal | ✅ MySQL 8.4.13 (service `MySQL84`, port 3306) |
 
 ## Hasil Pemeriksaan & Testing Phase 0
 
 | Pemeriksaan | Hasil |
 |---|---|
-| `php scripts/check-env.php` | 18 OK, 1 FAIL (database < versi minimum) |
+| `php scripts/check-env.php` | 18 OK, 1 FAIL — baris database `Access denied` untuk root (kredensial `.env` belum disesuaikan) |
 | `php artisan route:list` | `/`, `/up`, `/api/health`, `/sanctum/csrf-cookie` |
 | `php artisan test` | **6 tes lulus, 28 assertion** (health endpoint + request id + JSON 404) |
 | `php vendor/bin/pint --test` | lulus |
-| `GET /api/health` (live `artisan serve`) | 200, JSON amplop, `X-Request-ID` header, database `error` (MySQL belum ada), storage `ok` |
+| `GET /api/health` (live `artisan serve`) | 200, JSON amplop, `X-Request-ID` header, database `error` (saat diuji: MySQL 8 belum terpasang/kredensial belum ada), storage `ok` |
 | `npm run lint` | lulus (0 error) |
 | `npm run typecheck` | lulus |
 | `npm run build` | lulus — static export 6 halaman (`/`, `/_not-found`, `/login`, `/portal`, 404) |
@@ -89,8 +90,8 @@
 
 ## Langkah Berikutnya (urutan)
 
-1. **Pemilik proyek:** pasang MySQL 8.0.16+ (8.4 LTS) — langkah di `docs/DEVELOPMENT_GUIDE.md` §2; buat database `rt_rw_digital` + user; isi `apps/api/.env`.
-2. Jalankan `php scripts/check-env.php` → harus 0 gagal.
+1. **Pemilik proyek:** sesuaikan `apps/api/.env` dengan database & user yang sudah dibuat manual (DB_DATABASE/DB_USERNAME/DB_PASSWORD) — atau jalankan `scripts/setup-local-db.ps1`.
+2. Jalankan `php scripts/check-env.php` → harus 0 gagal (baris database OK, MySQL 8.4.13). Opsional: `cd apps/api; php artisan migrate` untuk menguji koneksi (tabel framework).
 3. Putuskan F-02 (role) sebelum seeder; F-01/F-03/F-05 sebelum Phase 3.
 4. Mulai **Phase 1A**: migration skema v1.5 per grup (`docs/database/MIGRATION_STRATEGY.md`) + test struktur.
 5. Lanjut Phase 1B–1E sesuai `docs/IMPLEMENTATION_ROADMAP.md`.

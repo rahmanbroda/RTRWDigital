@@ -56,18 +56,39 @@ $add('upload_max_filesize >= 10M', $toBytes($uploadMax) >= 10 * 1024 ** 2, $uplo
 $add('post_max_size >= 10M', $toBytes($postMax) >= 10 * 1024 ** 2, $postMax);
 
 // 4. Koneksi database lokal (informatif, read-only)
-$dbHost = getenv('DB_HOST') ?: '127.0.0.1';
-$dbPort = getenv('DB_PORT') ?: '3306';
-$dbUser = getenv('DB_USERNAME') ?: 'root';
-$dbPass = getenv('DB_PASSWORD') ?: '';
+// Prioritas kredensial: variabel environment → apps/api/.env → default.
+$envFile = dirname(__DIR__).'/apps/api/.env';
+$dotenv = [];
+if (is_file($envFile)) {
+    foreach (file($envFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
+        $line = trim($line);
+        if ($line === '' || str_starts_with($line, '#') || ! str_contains($line, '=')) {
+            continue;
+        }
+        [$key, $value] = explode('=', $line, 2);
+        $dotenv[trim($key)] = trim($value, " \t\"'");
+    }
+}
+$get = static function (string $key, string $default) use ($dotenv): string {
+    $env = getenv($key);
+
+    return $env !== false ? (string) $env : ($dotenv[$key] ?? $default);
+};
+$dbHost = $get('DB_HOST', '127.0.0.1');
+$dbPort = $get('DB_PORT', '3306');
+$dbUser = $get('DB_USERNAME', 'root');
+$dbPass = $get('DB_PASSWORD', '');
+$dbName = $get('DB_DATABASE', '');
+$dsn = "mysql:host={$dbHost};port={$dbPort}".($dbName !== '' ? ";dbname={$dbName}" : '');
 try {
-    $pdo = new PDO("mysql:host={$dbHost};port={$dbPort}", $dbUser, $dbPass, [
+    $pdo = new PDO($dsn, $dbUser, $dbPass, [
         PDO::ATTR_TIMEOUT => 3,
     ]);
     $version = (string) $pdo->query('SELECT VERSION()')->fetchColumn();
     $isMysql8 = str_contains($version, 'MySQL') && version_compare(preg_replace('/^.*?(\d+\.\d+\.\d+).*$/', '$1', $version), '8.0.16', '>=');
     $isMariaDb106 = str_contains($version, 'MariaDB') && version_compare(preg_replace('/^.*?(\d+\.\d+\.\d+).*$/', '$1', $version), '10.6.0', '>=');
-    $add('Database server >= MySQL 8.0.16 / MariaDB 10.6', $isMysql8 || $isMariaDb106, $version);
+    $detail = $version.($dbName !== '' ? " · database '{$dbName}' terhubung sebagai '{$dbUser}'" : " · koneksi '{$dbUser}'");
+    $add('Database server >= MySQL 8.0.16 / MariaDB 10.6', $isMysql8 || $isMariaDb106, $detail);
 } catch (Throwable $e) {
     $add('Database server >= MySQL 8.0.16 / MariaDB 10.6', false, 'tidak dapat terhubung: '.$e->getMessage());
 }

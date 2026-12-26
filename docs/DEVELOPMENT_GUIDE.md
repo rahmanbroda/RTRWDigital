@@ -11,7 +11,7 @@ Dokumen ini ditulis berdasarkan kondisi nyata mesin pengembangan saat Phase 0 (2
 | PHP CLI | ≥ 8.3 + ekstensi `pdo_mysql, mbstring, xml, curl, zip, gd, fileinfo, openssl, bcmath, intl` | ✅ 8.3.35 (XAMPP, semua ekstensi ada) |
 | Composer | 2.x | ✅ 2.10.3 |
 | Node.js + npm | Node ≥ 20.9 (dipakai Next 16) | ✅ Node 26.15.0 / npm 11.21.3 |
-| **MySQL** | **8.0.16+** (MariaDB 10.6+ hanya setelah uji kompatibilitas) | ❌ **belum** — yang ada hanya MariaDB 10.4.32 bawaan XAMPP (di bawah syarat) |
+| **MySQL** | **8.0.16+** (MariaDB 10.6+ hanya setelah uji kompatibilitas) | ✅ MySQL 8.4.13 (service `MySQL84`, port 3306) — kredensial `.env` perlu disesuaikan |
 
 Cek otomatis dari root repo:
 
@@ -19,18 +19,18 @@ Cek otomatis dari root repo:
 php scripts/check-env.php
 ```
 
-Semua baris harus `OK` sebelum Phase 1 dimulai (saat ini hanya baris database yang `FAIL`).
+Semua baris harus `OK` sebelum Phase 1 dimulai. Sampai kredensial database diisi di `apps/api/.env`,
+baris database akan `FAIL` dengan pesan `Access denied` (root MySQL 8.4 berpassword).
 
-## 2. Memasang MySQL 8.0.16+ (belum ada di mesin ini)
+## 2. Menyiapkan Database MySQL 8 (sudah terpasang: MySQL 8.4.13)
 
-Pilih salah satu (rekomendasi: **MySQL 8.4 LTS MSI Installer** atau MySQL 8.0.x ≥ 8.0.16):
+Di mesin ini MySQL **8.4.13** sudah terpasang sebagai Windows service `MySQL84` pada port 3306.
+Langkah yang tersisa hanya membuat database + user aplikasi lalu mengisi `apps/api/.env`.
+Pilih salah satu cara:
 
-1. Unduh dari https://dev.mysql.com/downloads/installer/ (Windows MSI).
-2. Saat instalasi pilih "Server only" atau "Custom" (Server + Client), port **3306**.
-   Jika MariaDB XAMPP masih memakai 3306, hentikan service-nya atau pakai port **3307**
-   (lalu sesuaikan `DB_PORT` di `apps/api/.env`).
-3. Set password root yang kuat; catat baik-baik.
-4. Buka **MySQL 8.0 Command Line Client** (atau `mysql -u root -p` dari folder `C:\Program Files\MySQL\MySQL Server 8.x\bin`), lalu buat database + user aplikasi:
+### Cara A — manual (SQL)
+
+Buka **MySQL 8.4 Command Line Client** (atau `"C:\Program Files\MySQL\MySQL Server 8.4\bin\mysql.exe" -u root -p`), lalu:
 
 ```sql
 CREATE DATABASE rt_rw_digital CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
@@ -39,10 +39,38 @@ GRANT ALL PRIVILEGES ON rt_rw_digital.* TO 'rt_rw_digital'@'localhost';
 FLUSH PRIVILEGES;
 ```
 
-5. Tambahkan `C:\Program Files\MySQL\MySQL Server 8.x\bin` ke PATH (opsional, agar perintah `mysql`/`mysqldump` tersedia).
-6. Verifikasi: `php scripts/check-env.php` → semua `OK`.
+Lalu sesuaikan `apps/api/.env`:
 
-Alternatif: pasang **MariaDB 10.6+** (bukan 10.4) **hanya jika** seluruh migration & query diuji
+```dotenv
+DB_CONNECTION=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_DATABASE=rt_rw_digital
+DB_USERNAME=rt_rw_digital
+DB_PASSWORD=password_yang_anda_buat
+```
+
+### Cara B — otomatis (script repo)
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-local-db.ps1
+```
+
+Script meminta password root secara tersembunyi (tidak disimpan), membuat database `rt_rw_digital` +
+user `rt_rw_digital` dengan password acak 32 karakter, menulis ke `apps/api/.env` (file ini tidak
+di-commit), lalu menjalankan verifikasi. Idempotent — aman dijalankan ulang.
+
+### Verifikasi
+
+```powershell
+php scripts/check-env.php        # harus 0 gagal (baris database OK, MySQL 8.4.13)
+cd apps/api; php artisan migrate # opsional: membuat tabel framework (sessions, cache, jobs, personal_access_tokens)
+```
+
+Catatan: migration yang ada saat ini baru tabel framework. Migration skema bisnis 87 tabel dimulai
+di Phase 1 (lihat `docs/database/MIGRATION_STRATEGY.md`).
+
+Alternatif: **MariaDB 10.6+** (bukan 10.4) **hanya jika** seluruh migration & query diuji
 kompatibilitasnya (JSON/CHECK berbeda). Untuk MVP, ikuti PRD: MySQL 8.0.16+.
 
 ## 3. Setup Backend (Laravel — apps/api)
