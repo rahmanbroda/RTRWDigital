@@ -33,4 +33,9 @@ class House extends Model
     {
         return $this->hasMany(Household::class);
     }
+
+    public function kkClaimsAsRequested(): HasMany
+    {
+        return $this->hasMany(KkClaim::class, 'requested_house_id');
+    }
 }

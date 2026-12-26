@@ -1,6 +1,6 @@
 # MIGRATION STRATEGY — DARI schema_mysql_v1.5.sql KE LARAVEL MIGRATIONS
 
-**Status:** Phase 1A.1 (grup 01 region & population) dan Phase 1A.2.1 (grup 02 bagian pertama: `roles`, `users` v1.5, `user_roles`, seeder 7 role, 2 FK users) sudah diimplementasikan — lihat §7 dan §9. Sisa grup 02 (kk_claims, organization_positions, officer_terms) dan grup 03+ belum.
+**Status:** Phase 1A.1 (grup 01 region & population), Phase 1A.2.1 (grup 02 bagian pertama: `roles`, `users` v1.5, `user_roles`, seeder 7 role, 2 FK users) dan Phase 1A.2.2 (grup 02 bagian kedua: `kk_claims`, `organization_positions`, `officer_terms`) sudah diimplementasikan — lihat §7, §9, dan §10. **Grup 02 selesai**; grup 03+ belum.
 **Sumber kebenaran:** `schema_mysql_v1.5.sql` (87 tabel) — jangan menyimpang tanpa ADR.
 
 ## 1. Prinsip
@@ -160,7 +160,7 @@ Catatan penting untuk Phase 1A.2/1A.3:
 
 ## 9. Status Implementasi Phase 1A.2.1 (Grup 02 Bagian Pertama — Auth Core)
 
-**Grup 02 bagian pertama `auth_core` — selesai (Phase 1A.2.1, branch `feat/phase-1a.2.1-auth-core`, menunggu review sebelum 1A.2.2):**
+**Grup 02 bagian pertama `auth_core` — selesai (Phase 1A.2.1, branch `feat/phase-1a.2.1-auth-core`, sudah di-merge ke `main` via PR #3):**
 
 | # | Migration | Tabel / objek |
 |---|---|---|
@@ -178,3 +178,79 @@ Catatan penting untuk Phase 1A.2/1A.3:
 - **Verifikasi dev `rt_rw_digital`** (aditif, non-destruktif): koneksi aktif MySQL 8.4.13, `SELECT DATABASE()` = `rt_rw_digital`; **19 tabel**, **16 migration `Ran`** (batch 1–3). `RoleSeeder` dijalankan spesifik 2× via `php artisan db:seed --class=RoleSeeder`: eksekusi 1 menghasilkan 7 role (id 1–7); eksekusi 2 tetap 7 role dengan id/isi/timestamp identik (SHA-256 baris sama), tanpa duplikasi, `petugas_keamanan` tidak ada, `users` tetap kosong. `migrate:fresh`/`rollback` tidak dijalankan di dev (hanya di `rt_rw_digital_test` pada verifikasi sebelumnya).
 - **Belum termasuk 1A.2.1**: `kk_claims`, `organization_positions`, `officer_terms` (Phase 1A.2.2); enum PHP; endpoint/controller/service auth.
 
+## 10. Status Implementasi Phase 1A.2.2 (Grup 02 Bagian Kedua — KK Claims & Organization)
+
+**Grup 02 bagian kedua `claims_organization` — selesai (Phase 1A.2.2, branch `feat/phase-1a.2.2-claims-organization`). Grup 02 (auth & organization) kini TUNTAS.**
+
+| # | Migration | Tabel / objek |
+|---|---|---|
+| 1 | `2026_12_26_200005_create_kk_claims_table` | `kk_claims` (21 kolom); unique `uq_kk_claims_active_household` (`active_household_id`), `uq_kk_claims_active_hmac` (`active_claim_hmac`); index `idx_kk_claims_user_status` (`user_id`,`status`), `idx_kk_claims_rt_status` (`requested_rt_id`,`status`), `idx_kk_claims_kk_hmac` (`requested_kk_hmac`); 7 FK; CHECK `chk_kk_claim_type`, `chk_kk_claim_status` |
+| 2 | `2026_12_26_200006_create_organization_positions_table` | `organization_positions` (9 kolom); index `idx_positions_scope` (`rw_id`,`scope_type`,`rt_id`,`sort_order`); FK `fk_positions_rw`, `fk_positions_rt`; CHECK `chk_positions_scope` |
+| 3 | `2026_12_26_200007_create_officer_terms_table` | `officer_terms` (11 kolom); index `idx_officer_terms_position` (`position_id`,`term_start`,`term_end`), `idx_officer_terms_user` (`user_id`); FK `fk_officer_terms_position`, `fk_officer_terms_user`; CHECK `chk_officer_terms_dates`; **`photo_file_id` nullable TANPA FK** (ditunda ke Phase 1A.3) |
+
+**Foreign key `kk_claims` (7, nama & aturan hapus sesuai SQL v1.5):**
+
+| Constraint | Kolom | Target | ON DELETE |
+|---|---|---|---|
+| `fk_kk_claims_user` | `user_id` | `users.id` | RESTRICT |
+| `fk_kk_claims_requested_household` | `requested_household_id` | `households.id` | RESTRICT |
+| `fk_kk_claims_requested_house` | `requested_house_id` | `houses.id` | SET NULL |
+| `fk_kk_claims_active_household` | `active_household_id` | `households.id` | RESTRICT |
+| `fk_kk_claims_requested_rt` | `requested_rt_id` | `rts.id` | RESTRICT |
+| `fk_kk_claims_approved_household` | `approved_household_id` | `households.id` | RESTRICT |
+| `fk_kk_claims_reviewed_by` | `reviewed_by` | `users.id` | SET NULL |
+
+**Foreign key & CHECK `organization_positions` / `officer_terms`:**
+
+| Constraint | Kolom | Target / Aturan | ON DELETE |
+|---|---|---|---|
+| `fk_positions_rw` | `rw_id` | `rws.id` | RESTRICT |
+| `fk_positions_rt` | `rt_id` | `rts.id` | RESTRICT |
+| `chk_positions_scope` | `scope_type`,`rt_id` | `(scope_type='rw' AND rt_id IS NULL) OR (scope_type='rt' AND rt_id IS NOT NULL)` | — |
+| `fk_officer_terms_position` | `position_id` | `organization_positions.id` | RESTRICT |
+| `fk_officer_terms_user` | `user_id` | `users.id` | SET NULL |
+| `chk_officer_terms_dates` | `term_start`,`term_end` | `term_end IS NULL OR term_end >= term_start` | — |
+
+- **Model**: `KkClaim`, `OrganizationPosition`, `OfficerTerm` baru. `KkClaim` menyembunyikan `requested_kk_ciphertext`/`requested_kk_hmac`/`claimant_nik_ciphertext`/`claimant_nik_hmac`/`active_claim_hmac` dari serialisasi dan **tidak** men-cast kolom HMAC (byte `BINARY(32)` dipertahankan); cast hanya `reviewed_at` → `datetime`. `OrganizationPosition` men-cast `sort_order` → `integer`, `is_public` → `boolean`. `OfficerTerm` men-cast `term_start`/`term_end` → `date`. Tidak ada accessor enkripsi identitas (Phase 1B).
+- **Relasi**: `KkClaim` → `user`, `requestedHousehold`, `requestedHouse`, `activeHousehold`, `requestedRt`, `approvedHousehold`, `reviewedBy`; `OrganizationPosition` → `rw`, `rt`, `officerTerms`; `OfficerTerm` → `position`, `user`. Relasi balik ditambahkan secara **aditif** pada model fase sebelumnya (tanpa mengubah kolom/migration lama): `User` → `kkClaims`, `reviewedKkClaims`, `officerTerms`; `Household` → `kkClaimsAsRequested`, `kkClaimsAsActive`, `kkClaimsAsApproved`; `House` → `kkClaimsAsRequested`; `Rt` → `kkClaimsAsRequested`, `organizationPositions`; `Rw` → `organizationPositions`.
+- **Timestamp**: ketiga tabel memakai `$table->timestamps()` nullable tanpa default DB sesuai §4 (disengaja; berbeda dari teks DDL v1.5 yang menulis `CURRENT_TIMESTAMP`/`ON UPDATE CURRENT_TIMESTAMP`).
+- **HMAC**: `active_claim_hmac`, `requested_kk_hmac`, `claimant_nik_hmac` memakai `$table->binary($kolom, 32, true)` → `BINARY(32)` di MySQL (bukan BLOB).
+- **CHECK**: dipasang via `DB::statement()` dengan guard driver MySQL; nama identik SQL v1.5. `chk_officer_terms_dates` dipasang pada fase ini karena DDL v1.5 menempatkannya di dalam `CREATE TABLE` (bukan pada `ALTER TABLE` terpisah seperti FK foto).
+
+**Catatan case-insensitivity kolasi (perilaku baseline, bukan deviasi):**
+Kolasi `utf8mb4_unicode_ci` bersifat case-insensitive, sehingga CHECK `chk_kk_claim_type`/`chk_kk_claim_status` memperlakukan `'EXISTING'`/`'APPROVED'` setara dengan `'existing'`/`'approved'`. Baseline v1.5 **tidak diubah**; normalisasi huruf wajib dilakukan di Service Layer/FormRequest Phase 1C agar nilai tersimpan konsisten. Diuji eksplisit di `ClaimsOrganizationIntegrityTest`.
+
+**Batasan NULL pada unique index `kk_claims` (didokumentasikan):**
+`uq_kk_claims_active_household` & `uq_kk_claims_active_hmac` adalah unique index pada kolom nullable. MySQL menganggap NULL berbeda sehingga klaim yang sudah selesai (lock dikosongkan) boleh berulang — semantik yang memang diinginkan; duplikasi klaim **aktif** (NOT NULL) tetap ditolak database. Diuji di `ClaimsOrganizationIntegrityTest`.
+
+**Foreign key yang SENGAJA DITUNDA:**
+
+| Kolom | Tabel target | Nama constraint (SQL v1.5) | ON DELETE | Diselesaikan di |
+|---|---|---|---|---|
+| `officer_terms.photo_file_id` | `stored_files.id` | `fk_officer_terms_photo` | SET NULL | **Phase 1A.3** (setelah `stored_files`) |
+
+Kolom `photo_file_id` sudah ada sebagai `BIGINT UNSIGNED NULL` tanpa integritas referensial; tabel `stored_files` **tidak** dibuat pada fase ini. Diuji di `ClaimsOrganizationSchemaTest::test_officer_terms_photo_foreign_key_is_still_deferred` dan `ClaimsOrganizationIntegrityTest::test_officer_terms_photo_file_id_is_nullable_without_foreign_key`.
+
+**Test baru (25 test):**
+
+| Test class | Jumlah | Cakupan |
+|---|---|---|
+| `ClaimsOrganizationSchemaTest` | 11 | tabel & urutan kolom, metadata lengkap (tipe/nullability/default/auto_increment), unique + index sekunder, 11 FK, FK foto tertunda, 4 CHECK, InnoDB + `utf8mb4_unicode_ci`, tabel fase sebelumnya utuh |
+| `ClaimsOrganizationModelTest` | 6 | pemetaan tabel, `$fillable`, casts, `$hidden`, relasi `KkClaim`/`OrganizationPosition`/`OfficerTerm` + relasi balik pada model lama |
+| `ClaimsOrganizationIntegrityTest` | 8 | FK & aturan hapus `kk_claims`, unique lock household & HMAC + semantik NULL, CHECK type/status + default DDL, `chk_positions_scope`, CHECK tanggal jabatan, FK posisi/user, `photo_file_id` tanpa FK |
+
+**Hasil validasi aktual (dijalankan, bukan estimasi):**
+
+| Pemeriksaan | Hasil |
+|---|---|
+| `php artisan test` (seluruh suite, `rt_rw_digital_test`) | **134 test lulus / 1823 assertion** (sebelumnya 109 / 1363 → +25 test / +460 assertion) |
+| `php artisan test --filter=ClaimsOrganizationSchemaTest` | 11 test / 342 assertion lulus |
+| `php artisan test --filter=ClaimsOrganizationModelTest` | 6 test / 54 assertion lulus |
+| `php artisan test --filter=ClaimsOrganizationIntegrityTest` | 8 test / 64 assertion lulus |
+| `php vendor/bin/pint --test` | **lulus**, tanpa pelanggaran |
+| `php -l` 14 file PHP yang berubah | **lolos semua** |
+| Safety guard database | aktif — `TestDatabaseSafetyGuard` berjalan sebelum `RefreshDatabase`; seluruh test di `rt_rw_digital_test` |
+
+Database development `rt_rw_digital` **tidak** menerima `migrate:fresh`, `db:wipe`, rollback, `DROP`, atau `TRUNCATE` pada fase ini.
+
+**Belum termasuk Phase 1A.2.2 (batasan lingkup):** workflow/claim service & approval, endpoint/controller/routing, authentication flow, authorization/Policy, notifikasi, upload file, enkripsi/dekripsi identitas, dan Service Layer Phase 1C. Tabel `stored_files`/`settings`/`audit_logs`/`notifications` belum dibuat (Phase 1A.3).

@@ -45,4 +45,14 @@ class Rt extends Model
     {
         return $this->hasMany(Household::class);
     }
+
+    public function kkClaimsAsRequested(): HasMany
+    {
+        return $this->hasMany(KkClaim::class, 'requested_rt_id');
+    }
+
+    public function organizationPositions(): HasMany
+    {
+        return $this->hasMany(OrganizationPosition::class, 'rt_id');
+    }
 }

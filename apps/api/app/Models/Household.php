@@ -77,4 +77,19 @@ class Household extends Model
     {
         return $this->hasMany(Resident::class);
     }
+
+    public function kkClaimsAsRequested(): HasMany
+    {
+        return $this->hasMany(KkClaim::class, 'requested_household_id');
+    }
+
+    public function kkClaimsAsActive(): HasMany
+    {
+        return $this->hasMany(KkClaim::class, 'active_household_id');
+    }
+
+    public function kkClaimsAsApproved(): HasMany
+    {
+        return $this->hasMany(KkClaim::class, 'approved_household_id');
+    }
 }

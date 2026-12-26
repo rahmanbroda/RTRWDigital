@@ -90,4 +90,19 @@ class User extends Authenticatable
     {
         return $this->hasMany(self::class, 'created_by');
     }
+
+    public function kkClaims(): HasMany
+    {
+        return $this->hasMany(KkClaim::class, 'user_id');
+    }
+
+    public function reviewedKkClaims(): HasMany
+    {
+        return $this->hasMany(KkClaim::class, 'reviewed_by');
+    }
+
+    public function officerTerms(): HasMany
+    {
+        return $this->hasMany(OfficerTerm::class, 'user_id');
+    }
 }
