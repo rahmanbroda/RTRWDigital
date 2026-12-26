@@ -1,6 +1,6 @@
 # PROJECT STATUS — RT/RW DIGITAL
 
-**Terakhir diperbarui:** 26 Desember 2026 · **Fase aktif:** Phase 0.1.2 (Strict MySQL Product Identification & Documentation Cleanup) selesai di branch `phase-0.1/foundation-corrections` — menunggu review pemilik sebelum Phase 1A
+**Terakhir diperbarui:** 26 Desember 2026 · **Fase aktif:** Phase 1A.1 (Region & Population Migrations) selesai di branch `feat/phase-1a.1-region-population` — menunggu review sebelum Phase 1A.2
 
 ## Ringkasan
 
@@ -10,13 +10,14 @@
 | Pemeriksaan environment | ✅ selesai — **22/22 pemeriksaan lulus** (Phase 0.1.2: `DB_CONNECTION` wajib persis `mysql` tanpa default; identitas MySQL resmi via **allowlist pola awalan** `@@version_comment` — `MySQL Community Server - GPL`, `MySQL Enterprise Server - Commercial`, `MySQL Cluster Community Server - GPL` (prefix, case-sensitive); teks yang hanya memuat kata "MySQL" seperti `Not MySQL Compatible Database Server` ditolak; MariaDB/Percona/fork ditolak; versi ≥ 8.0.16; database `rt_rw_digital` cocok) |
 | Arsitektur & keputusan | ✅ terdokumentasi (`docs/ARCHITECTURE.md`, `ADR-0001.md`, `ADR-0002-MYSQL-ONLY.md`) |
 | Struktur monorepo | ✅ tersedia |
-| Backend Laravel | ✅ terinisialisasi & berjalan (tanpa modul bisnis) |
+| Backend Laravel | ✅ Phase 1A.1: 7 tabel region/population + 7 model + test; belum ada endpoint bisnis |
 | Frontend Next.js static export | ✅ terinisialisasi, build `out/` berhasil |
 | Konfigurasi MySQL | ✅ `.env.example` & `.env` lokal siap; user database lokal non-root aktif; database uji `rt_rw_digital_test` tersedia |
 | Keputusan MySQL-only (ADR-0002) | ✅ ditegakkan di `check-env.php`, `setup-local-db.ps1`, `.env.example`, `HealthController`, `phpunit.xml`, `DatabaseServerValidator` |
 | Keputusan produk F-02 & F-04 | ✅ **F-02**: MVP 7 role PRD, `petugas_keamanan` tidak dibuat/di-permission; **F-04**: rahasia tidak disimpan di `settings` |
 | Dokumentasi pengembangan & roadmap | ✅ tersedia (+ `docs/HANDOFF_PHASE_0.md`) |
-| Modul bisnis (87 tabel, fitur) | ⏳ belum dimulai — Phase 1 |
+| Phase 1A.1 — Region & Population | ✅ 8 migration (7 tabel + FK sirkular), 7 model Eloquent, 33 test baru; dev & test DB termigrasi; rollback teruji di test DB |
+| Modul bisnis (87 tabel, fitur) | 🔄 **7/87 tabel** selesai (Phase 1A.1: region & population); sisanya Phase 1A.2+; **belum ada** fitur/endpoint bisnis |
 
 ## Checklist Phase 0 (Definition of Done)
 
@@ -73,6 +74,19 @@
 - [x] Angka dokumentasi diselaraskan: environment check **22 OK / 0 FAIL** sebagai hasil terbaru di seluruh dokumen
 - [x] Tidak ada credential ter-commit; tidak ada migration/modul bisnis baru; engine database development tidak diubah
 
+## Checklist Phase 1A.1 — Region & Population Migrations (Definition of Done)
+
+- [x] 7 tabel sesuai schema_mysql_v1.5.sql lewat **8 migration**: `rws`, `rts`, `houses`, `households`, `residents`, `resident_events`, `resident_documents` + migration terpisah untuk FK sirkular `fk_households_head_resident`
+- [x] `households` dibuat tanpa FK `head_resident_id`; FK ditambahkan setelah `residents` tersedia (`MIGRATION_STRATEGY.md` §2); rollback bersih tanpa tabel/FK yatim
+- [x] Kolom, tipe, panjang, nullability, default, PK `BIGINT UNSIGNED AUTO_INCREMENT`, unique `uq_*`, index `idx_*`, 12 FK internal, nama constraint sesuai SQL v1.5
+- [x] 4 CHECK constraint ditegakkan MySQL: `chk_households_status`, `chk_residents_gender`, `chk_residents_status`, `chk_resident_events_type` (dibuktikan test data invalid ditolak)
+- [x] Kolom sensitif sesuai skema: ciphertext `TEXT`; HMAC **`BINARY(32)`** diverifikasi di MySQL (`information_schema`: `binary(32)`, bukan BLOB); tanpa kolom plaintext NIK/KK/HP
+- [x] FK ditunda TIDAK dipasang: `rws.logo_file_id` + `resident_documents.file_id` (Phase 1A.3 — `stored_files`), `resident_events.recorded_by` + `resident_documents.uploaded_by` (Phase 1A.2 — `users` v1.5); diuji `test_deferred_foreign_keys_are_not_installed_yet`
+- [x] 7 model Eloquent (`Rw`, `Rt`, `House`, `Household`, `Resident`, `ResidentEvent`, `ResidentDocument`): `$fillable` eksplisit, casts, relasi `belongsTo`/`hasMany`/`hasOne`/`headOfHousehold`, `SoftDeletes` (households/residents), `UPDATED_AT = null` (resident_events/resident_documents), kolom sensitif `$hidden`; tanpa accessor enkripsi, tanpa relasi ke StoredFile
+- [x] Migration framework tidak diubah (`users` scaffold dipertahankan → diganti Phase 1A.2); tidak ada controller/service/FormRequest/Policy/resource/route API/frontend baru
+- [x] Test: 3 file baru — `RegionPopulationSchemaTest` (14), `RegionPopulationModelTest` (8), `RegionPopulationIntegrityTest` (11) → total **63 tes lulus / 449 assertion** di MySQL `rt_rw_digital_test`
+- [x] Verifikasi DB: MySQL 8.4.13; `migrate:fresh` → `rollback --step=8` (0 tabel region tersisa) → `migrate` ulang sukses **hanya di `rt_rw_digital_test`**; `migrate` aditif non-destruktif ke dev `rt_rw_digital` → **17 tabel**; `migrate:status` 12 migration `Ran`
+
 ## Temuan yang Perlu Keputusan Pemilik Produk
 
 | ID | Ringkas | Diperlukan sebelum |
@@ -109,10 +123,12 @@
 | Pemeriksaan | Hasil |
 |---|---|
 | `php scripts/check-env.php` | **22 OK, 0 FAIL** (Phase 0.1.2) — perintah nyata; DB: `DB_CONNECTION = mysql` (tanpa default), engine MySQL resmi via allowlist pola `@@version_comment` (`8.4.13 | MySQL Community Server - GPL`), versi ≥ 8.0.16, database target cocok `rt_rw_digital` (MariaDB/Percona/fork/teks "Not MySQL ..." ditolak); simulasi `DB_CONNECTION=sqlite` → 4 FAIL, exit 1 |
-| `php artisan migrate` (framework) | 4 migrasi lulus di MySQL 8.4.13; total 10 tabel (9 tabel framework + `users` scaffold) |
-| `phpunit.xml` (database uji) | `DB_CONNECTION=mysql`, `DB_DATABASE=rt_rw_digital_test` — database uji terpisah (bukan sqlite); dijaga `DatabaseConfigurationTest` |
-| `php artisan route:list` | `/`, `/up`, `/api/health`, `/sanctum/csrf-cookie` |
-| `php artisan test` | **30 tes lulus, 101 assertion** (health endpoint, request id, JSON 404, Sanctum SPA middleware + CSRF cookie, konfigurasi DB MySQL-only, 16 skenario `DatabaseServerValidator` termasuk allowlist pola resmi MySQL, 2 test e2e `check-env`) — berjalan di database uji MySQL `rt_rw_digital_test` |
+| `php artisan migrate` | Phase 0: 4 migrasi framework; **Phase 1A.1: 8 migrasi region & population (batch 2)** → dev `rt_rw_digital` kini **17 tabel** (10 framework/scaffold + 7 baru); `migrate:status`: 12 migration `Ran` |
+| Migrasi Phase 1A.1 (`database/migrations/2026_12_26_1000*`) | 7 tabel + FK sirkular; `binary(32)` HMAC & `text` ciphertext terverifikasi di MySQL (dev); 4 CHECK aktif; 12 FK internal; 4 FK ditunda; 4 constraint/index sesuai schema v1.5 |
+| Rollback & migrate ulang (khusus test DB) | `migrate:fresh` → `migrate:rollback --step=8` (0 tabel region tersisa; base 10 tabel) → `migrate` ulang (batch 2) → 17 tabel — dijalankan hanya di `rt_rw_digital_test` |
+| `phpunit.xml` (database uji) | `DB_CONNECTION=mysql`, `DB_DATABASE=rt_rw_digital_test` — database uji terpisah (bukan sqlite); dijaga `DatabaseConfigurationTest` + guard di `RegionPopulationSchemaTest` |
+| `php artisan route:list` | `/`, `/up`, `/api/health`, `/sanctum/csrf-cookie` (tidak ada route bisnis baru) |
+| `php artisan test` | **63 tes lulus, 449 assertion** (30 Phase 0 + 33 Phase 1A.1: schema 14, model 8, integritas data 11) — berjalan di database uji MySQL `rt_rw_digital_test` |
 | `php vendor/bin/pint --test` | lulus |
 | `GET /api/health` (live `artisan serve`) | 200, JSON amplop, `X-Request-ID` header — **`status: ok`**, database `ok` (driver mysql, versi 8.4.13), storage `ok` |
 | `GET /sanctum/csrf-cookie` (live) | 204 No Content + `Set-Cookie: XSRF-TOKEN` (terenkripsi) + cookie sesi; CORS `Access-Control-Allow-Origin` = origin frontend + `Allow-Credentials: true` |
@@ -124,7 +140,7 @@
 
 ## Hal yang Sengaja Belum Dibuat
 
-- 87 tabel bisnis & seluruh migration skema v1.5
+- 80 tabel bisnis tersisa (Phase 1A.2+: roles, users v1.5, user_roles, kk_claims, organization_positions, officer_terms, stored_files, settings, audit_logs, notifications, dst.) — 7 tabel region & population sudah selesai di Phase 1A.1
 - Login/registrasi/role/Policy nyata (AuthProvider masih `guest`)
 - Web installer `/install`
 - Semua modul bisnis (AUT/WRG/IUR/KAS/SRT/INF/KGT/TGS/ADU/SOS/DCC/BNS)
@@ -134,8 +150,10 @@
 ## Langkah Berikutnya (urutan)
 
 1. ✅ **F-02 sudah diputuskan (Phase 0.1.1)**: 7 role MVP, tanpa `petugas_keamanan` (`docs/database/MIGRATION_STRATEGY.md` §2.2). Putuskan **F-01/F-03/F-05** sebelum Phase 3.
-2. Mulai **Phase 1A**: migration skema v1.5 per grup + seeder **7 role** (idempotent; test memastikan `petugas_keamanan` tidak dibuat) + test struktur di MySQL 8.4.13.
-3. Lanjut Phase 1B–1E sesuai `docs/IMPLEMENTATION_ROADMAP.md`.
+2. ✅ **Phase 1A.1 selesai**: 7 tabel region & population + 7 model + 33 test (lihat checklist di atas). Berikutnya **Phase 1A.2**: roles, users v1.5 (ganti scaffold), user_roles, kk_claims, organization_positions, officer_terms + seeder **7 role** (idempotent; test memastikan `petugas_keamanan` tidak dibuat) + FK ditunda `resident_events.recorded_by` & `resident_documents.uploaded_by`.
+3. **Phase 1A.3**: stored_files, settings (aturan rahasia §2.1), audit_logs, notifications + FK ditunda `rws.logo_file_id` & `resident_documents.file_id`.
+4. Lanjut Phase 1B–1E sesuai `docs/IMPLEMENTATION_ROADMAP.md`.
 
 > ✅ Prasyarat environment sudah terpenuhi: MySQL 8.4.13, kredensial `.env`, `check-env` 22/22 OK, migrasi tabel framework berjalan.
 > Rincian serah terima Phase 0/0.1 (struktur, konfigurasi, hasil uji, temuan terbuka, perintah): `docs/HANDOFF_PHASE_0.md`.
+> Phase 1A.1 (branch `feat/phase-1a.1-region-population`): 8 migration (7 tabel + FK sirkular), 7 model, total 63 tes / 449 assertion; dev DB aditif 17 tabel; FK ditunda menunggu Phase 1A.2 (`users`) & 1A.3 (`stored_files`) — lihat `docs/database/MIGRATION_STRATEGY.md` §7.

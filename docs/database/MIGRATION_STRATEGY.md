@@ -1,6 +1,6 @@
 # MIGRATION STRATEGY — DARI schema_mysql_v1.5.sql KE LARAVEL MIGRATIONS
 
-**Status:** rencana Phase 1 (belum ada migration bisnis yang dibuat di Phase 0).
+**Status:** Phase 1A.1 selesai — grup 01 (region & population) sudah diimplementasikan (8 migration, 7 model, 33 test; lihat §7). Grup 02+ belum.
 **Sumber kebenaran:** `schema_mysql_v1.5.sql` (87 tabel) — jangan menyimpang tanpa ADR.
 
 ## 1. Prinsip
@@ -55,8 +55,8 @@ Keputusan pemilik produk atas temuan F-02 — wajib dipatuhi saat seeder dibuat 
 ```text
 00 framework (Laravel): cache, cache_locks, jobs, job_batches, failed_jobs, sessions,
    password_reset_tokens, personal_access_tokens (Sanctum); users(scaffold → diganti)
-01 region_population: rws, rts, houses, households, residents, resident_events, resident_documents
-   (+ FK sirkular households.head_resident_id → residents; resident_documents.resident_event_id)
+01 region_population ✅ TERIMPLEMENTASI (Phase 1A.1): rws, rts, houses, households, residents, resident_events, resident_documents
+   (+ FK sirkular households.head_resident_id → residents via migration terpisah; resident_documents.resident_event_id)
 02 auth_organization: roles, users (v1.5), user_roles, kk_claims, organization_positions, officer_terms
 03 files_system: stored_files, settings, audit_logs, notifications
    (+ FK rws.logo_file_id, officer_terms.photo_file_id)
@@ -85,6 +85,10 @@ Pisahkan pembuatan `users` di grup 02 setelah `households`, atau buat kolom tanp
 `Schema::table` menambah FK — pilih satu dan konsisten. `activities.series_id → activity_series`
 dibuat berurutan dalam grup 08. `letter_approvals.slot_id → letter_type_attachments` tersedia lebih dulu.
 
+> Catatan Phase 1A.1: `households` dibuat **tanpa** FK `head_resident_id` (kolom saja) dan FK
+> `fk_households_head_resident` ditambahkan lewat migration terpisah setelah `residents` ada —
+> pola yang sama disarankan untuk FK sirkular lain di grup berikutnya.
+
 ## 4. Keputusan Gaya yang Perlu Dijaga Konsisten
 
 - **Timestamps**: nullable DATETIME/TIMESTAMP standar Laravel; jangan campur dengan default DB.
@@ -107,4 +111,40 @@ dibuat berurutan dalam grup 08. `letter_approvals.slot_id → letter_type_attach
 - Tidak ada migration bisnis yang dibuat (baru tabel framework + `personal_access_tokens`).
 - `schema_mysql_v1.5.sql` belum dieksekusi di database mana pun (menunggu MySQL 8.0.16+).
 - Tidak ada perubahan pada dokumen sumber di root repo / `docs/source/`.
+
+## 7. Status Implementasi Phase 1A.1 (Grup 01) & Foreign Key Ditunda
+
+**Grup 01 `region_population` — selesai (Phase 1A.1, branch `feat/phase-1a.1-region-population`):**
+
+| # | Migration | Tabel / objek |
+|---|---|---|
+| 1 | `2026_12_26_100001_create_rws_table` | `rws` |
+| 2 | `2026_12_26_100002_create_rts_table` | `rts` |
+| 3 | `2026_12_26_100003_create_houses_table` | `houses` |
+| 4 | `2026_12_26_100004_create_households_table` | `households` (tanpa FK `head_resident_id`; CHECK `chk_households_status`) |
+| 5 | `2026_12_26_100005_create_residents_table` | `residents` (CHECK `chk_residents_gender`, `chk_residents_status`) |
+| 6 | `2026_12_26_100006_add_households_head_resident_foreign_key` | FK sirkular `fk_households_head_resident` (SET NULL) |
+| 7 | `2026_12_26_100007_create_resident_events_table` | `resident_events` (CHECK `chk_resident_events_type`) |
+| 8 | `2026_12_26_100008_create_resident_documents_table` | `resident_documents` |
+
+- Model Eloquent: `Rw`, `Rt`, `House`, `Household`, `Resident`, `ResidentEvent`, `ResidentDocument`.
+- CHECK constraint via `DB::statement()` (MySQL 8.0.16+), nama sesuai SQL v1.5.
+- HMAC memakai `$table->binary($column, 32, true)` → terverifikasi `BINARY(32)` di MySQL (bukan BLOB).
+- Timestamp mengikuti §4: `$table->timestamps()` (nullable) untuk tabel ber-`updated_at`; `resident_events` & `resident_documents` memakai `timestamp('created_at')->useCurrent()`.
+- Test: `RegionPopulationSchemaTest` (14), `RegionPopulationModelTest` (8), `RegionPopulationIntegrityTest` (11) — berjalan di MySQL `rt_rw_digital_test` (RefreshDatabase).
+- Jangan menjalankan `migrate:fresh` pada `rt_rw_digital` (hanya `rt_rw_digital_test`); di dev cukup `php artisan migrate` (aditif).
+
+**Foreign key yang SENGAJA DITUNDA (wajib diselesaikan pada sub-tahap berikut):**
+
+| Kolom | Tabel target | Nama constraint (SQL v1.5) | ON DELETE | Diselesaikan di |
+|---|---|---|---|---|
+| `resident_events.recorded_by` | `users.id` | `fk_resident_events_recorder` | RESTRICT | **Phase 1A.2** (setelah `users` v1.5) |
+| `resident_documents.uploaded_by` | `users.id` | `fk_resident_documents_uploader` | SET NULL | **Phase 1A.2** (setelah `users` v1.5) |
+| `rws.logo_file_id` | `stored_files.id` | `fk_rws_logo_file` | SET NULL | **Phase 1A.3** (setelah `stored_files`) |
+| `resident_documents.file_id` | `stored_files.id` | `fk_resident_documents_file` | RESTRICT | **Phase 1A.3** (setelah `stored_files`) |
+
+Catatan penting untuk Phase 1A.2/1A.3:
+1. Tabel `users` saat ini masih **scaffold Laravel** — FK `recorded_by`/`uploaded_by` baru dipasang **setelah** migration `users` v1.5 menggantikannya; jangan menambah FK ke tabel scaffold.
+2. Tabel `stored_files` dibuat di Phase 1A.3 (grup 03); FK `file_id`/`logo_file_id` ditambahkan setelahnya (lihat §2 — pola `Schema::table`).
+3. Test `RegionPopulationSchemaTest::test_deferred_foreign_keys_are_not_installed_yet` harus diperbarui saat FK ditunda mulai dipasang (hapus entri terkait dari daftar `$deferred`).
 
