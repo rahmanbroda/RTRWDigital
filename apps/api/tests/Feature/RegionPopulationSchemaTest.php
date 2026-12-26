@@ -27,6 +27,11 @@ class RegionPopulationSchemaTest extends TestCase
         'resident_documents',
     ];
 
+    /**
+     * Sanity check tambahan. Pengaman utama database uji adalah preflight di
+     * Tests\TestCase::setUpTraits() yang berjalan SEBELUM RefreshDatabase di-boot
+     * (lihat DatabaseSafetyGuardTest); test ini memastikan lingkungan uji tetap benar.
+     */
     public function test_schema_tests_run_against_mysql_test_database(): void
     {
         $this->assertSame('mysql', DB::connection()->getDriverName());
@@ -364,6 +369,165 @@ class RegionPopulationSchemaTest extends TestCase
             $actual = trim((string) $col->column_default, "'");
 
             $this->assertSame($default, $actual, "Default {$table}.{$column} tidak sesuai.");
+        }
+    }
+
+    /**
+     * Metadata LENGKAP seluruh kolom 7 tabel terhadap schema_mysql_v1.5.sql:
+     * column_type + panjang VARCHAR/CHAR, data_type, nullability, default value,
+     * auto_increment, unsigned, tipe tanggal/timestamp, HMAC BINARY(32), ciphertext TEXT.
+     *
+     * Keputusan timestamp (MIGRATION_STRATEGY.md §4 — disengaja, bukan penyimpangan):
+     *  - tabel ber-updated_at memakai timestamps Laravel nullable TANPA default DB
+     *    (created_at/updated_at: timestamp NULL, default NULL);
+     *  - resident_events & resident_documents memakai created_at DEFAULT CURRENT_TIMESTAMP.
+     *
+     * Format entri: kolom => [column_type, nullable, default].
+     */
+    public function test_full_column_metadata_matches_schema_and_timestamp_policy(): void
+    {
+        $expected = [
+            'rws' => [
+                'id' => ['bigint unsigned', false, null],
+                'code' => ['varchar(20)', false, null],
+                'name' => ['varchar(100)', false, null],
+                'village_name' => ['varchar(120)', true, null],
+                'subdistrict_name' => ['varchar(120)', true, null],
+                'regency_name' => ['varchar(120)', true, null],
+                'province_name' => ['varchar(120)', true, null],
+                'address' => ['text', true, null],
+                'phone' => ['varchar(30)', true, null],
+                'email' => ['varchar(190)', true, null],
+                'logo_file_id' => ['bigint unsigned', true, null],
+                'is_active' => ['tinyint(1)', false, '1'],
+                'created_at' => ['timestamp', true, null],
+                'updated_at' => ['timestamp', true, null],
+            ],
+            'rts' => [
+                'id' => ['bigint unsigned', false, null],
+                'rw_id' => ['bigint unsigned', false, null],
+                'rt_number' => ['varchar(10)', false, null],
+                'name' => ['varchar(100)', true, null],
+                'address_description' => ['text', true, null],
+                'is_active' => ['tinyint(1)', false, '1'],
+                'created_at' => ['timestamp', true, null],
+                'updated_at' => ['timestamp', true, null],
+            ],
+            'houses' => [
+                'id' => ['bigint unsigned', false, null],
+                'rt_id' => ['bigint unsigned', false, null],
+                'house_code' => ['varchar(40)', true, null],
+                'street_name' => ['varchar(150)', true, null],
+                'house_number' => ['varchar(30)', true, null],
+                'block_name' => ['varchar(30)', true, null],
+                'address_detail' => ['text', true, null],
+                'occupancy_status' => ['varchar(30)', false, 'occupied'],
+                'notes' => ['text', true, null],
+                'created_at' => ['timestamp', true, null],
+                'updated_at' => ['timestamp', true, null],
+            ],
+            'households' => [
+                'id' => ['bigint unsigned', false, null],
+                'rw_id' => ['bigint unsigned', false, null],
+                'rt_id' => ['bigint unsigned', false, null],
+                'house_id' => ['bigint unsigned', true, null],
+                'kk_number_ciphertext' => ['text', true, null],
+                'kk_number_hmac' => ['binary(32)', true, null],
+                'head_resident_id' => ['bigint unsigned', true, null],
+                'household_status' => ['varchar(30)', false, 'active'],
+                'address_override' => ['text', true, null],
+                'moved_in_at' => ['date', true, null],
+                'moved_out_at' => ['date', true, null],
+                'notes' => ['text', true, null],
+                'created_at' => ['timestamp', true, null],
+                'updated_at' => ['timestamp', true, null],
+                'deleted_at' => ['timestamp', true, null],
+            ],
+            'residents' => [
+                'id' => ['bigint unsigned', false, null],
+                'rw_id' => ['bigint unsigned', false, null],
+                'household_id' => ['bigint unsigned', true, null],
+                'nik_ciphertext' => ['text', true, null],
+                'nik_hmac' => ['binary(32)', true, null],
+                'full_name' => ['varchar(160)', false, null],
+                'gender' => ['char(1)', true, null],
+                'birth_place' => ['varchar(100)', true, null],
+                'birth_date' => ['date', true, null],
+                'marital_status' => ['varchar(30)', true, null],
+                'occupation' => ['varchar(120)', true, null],
+                'relationship_to_head' => ['varchar(40)', true, null],
+                'phone_ciphertext' => ['text', true, null],
+                'phone_hmac' => ['binary(32)', true, null],
+                'resident_status' => ['varchar(30)', false, 'active'],
+                'is_household_head' => ['tinyint(1)', false, '0'],
+                'notes' => ['text', true, null],
+                'created_at' => ['timestamp', true, null],
+                'updated_at' => ['timestamp', true, null],
+                'deleted_at' => ['timestamp', true, null],
+            ],
+            'resident_events' => [
+                'id' => ['bigint unsigned', false, null],
+                'resident_id' => ['bigint unsigned', false, null],
+                'event_type' => ['varchar(20)', false, null],
+                'event_date' => ['date', false, null],
+                'origin_address' => ['text', true, null],
+                'destination_address' => ['text', true, null],
+                'destination_rt_id' => ['bigint unsigned', true, null],
+                'notes' => ['text', true, null],
+                'recorded_by' => ['bigint unsigned', false, null],
+                'created_at' => ['timestamp', false, 'CURRENT_TIMESTAMP'],
+            ],
+            'resident_documents' => [
+                'id' => ['bigint unsigned', false, null],
+                'resident_id' => ['bigint unsigned', false, null],
+                'resident_event_id' => ['bigint unsigned', true, null],
+                'document_type' => ['varchar(50)', false, null],
+                'file_id' => ['bigint unsigned', false, null],
+                'document_date' => ['date', true, null],
+                'notes' => ['text', true, null],
+                'uploaded_by' => ['bigint unsigned', true, null],
+                'created_at' => ['timestamp', false, 'CURRENT_TIMESTAMP'],
+            ],
+        ];
+
+        foreach ($expected as $table => $columns) {
+            $actual = $this->columnsByTable($table);
+
+            $this->assertSame(array_keys($columns), array_keys($actual), "Daftar/urutan kolom {$table} tidak sesuai schema v1.5.");
+
+            foreach ($columns as $column => [$columnType, $nullable, $default]) {
+                $meta = $actual[$column];
+
+                $this->assertSame($columnType, strtolower((string) $meta->column_type), "{$table}.{$column}: column_type harus {$columnType}.");
+                $expectedDataType = preg_split('/[\s(]/', $columnType)[0];
+                $this->assertSame($expectedDataType, strtolower((string) $meta->data_type), "{$table}.{$column}: data_type harus {$expectedDataType}.");
+                $this->assertSame($nullable ? 'YES' : 'NO', (string) $meta->is_nullable, "{$table}.{$column}: nullability tidak sesuai.");
+
+                $actualDefault = $meta->column_default === null ? null : trim((string) $meta->column_default, "'");
+                $this->assertSame($default, $actualDefault, "{$table}.{$column}: default tidak sesuai.");
+
+                $extra = strtolower((string) $meta->extra);
+                if ($column === 'id') {
+                    $this->assertStringContainsString('auto_increment', $extra, "{$table}.id harus AUTO_INCREMENT.");
+                } else {
+                    $this->assertStringNotContainsString('auto_increment', $extra, "{$table}.{$column} tidak boleh AUTO_INCREMENT.");
+                }
+            }
+        }
+
+        // Keputusan timestamp (MIGRATION_STRATEGY §4 — disengaja):
+        // tabel ber-updated_at: created_at/updated_at nullable tanpa default DB;
+        // resident_events & resident_documents: created_at DEFAULT CURRENT_TIMESTAMP.
+        foreach (['rws', 'rts', 'houses', 'households', 'residents'] as $table) {
+            $cols = $this->columnsByTable($table);
+            $this->assertNull($cols['created_at']->column_default, "{$table}.created_at default harus NULL (timestamps Laravel).");
+            $this->assertNull($cols['updated_at']->column_default, "{$table}.updated_at default harus NULL (timestamps Laravel).");
+        }
+
+        foreach (['resident_events', 'resident_documents'] as $table) {
+            $createdAt = $this->columnsByTable($table)['created_at'];
+            $this->assertSame('CURRENT_TIMESTAMP', trim((string) $createdAt->column_default, "'"), "{$table}.created_at harus DEFAULT CURRENT_TIMESTAMP.");
+            $this->assertStringContainsString('default_generated', strtolower((string) $createdAt->extra), "{$table}.created_at harus DEFAULT_GENERATED.");
         }
     }
 }

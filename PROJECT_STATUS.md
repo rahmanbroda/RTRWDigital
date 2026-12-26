@@ -1,6 +1,6 @@
 # PROJECT STATUS — RT/RW DIGITAL
 
-**Terakhir diperbarui:** 26 Desember 2026 · **Fase aktif:** Phase 1A.1 (Region & Population Migrations) selesai di branch `feat/phase-1a.1-region-population` — menunggu review sebelum Phase 1A.2
+**Terakhir diperbarui:** 26 Desember 2026 · **Fase aktif:** Phase 1A.1 + review-fix database test safety guard selesai di branch `feat/phase-1a.1-region-population` — menunggu review sebelum Phase 1A.2
 
 ## Ringkasan
 
@@ -16,7 +16,7 @@
 | Keputusan MySQL-only (ADR-0002) | ✅ ditegakkan di `check-env.php`, `setup-local-db.ps1`, `.env.example`, `HealthController`, `phpunit.xml`, `DatabaseServerValidator` |
 | Keputusan produk F-02 & F-04 | ✅ **F-02**: MVP 7 role PRD, `petugas_keamanan` tidak dibuat/di-permission; **F-04**: rahasia tidak disimpan di `settings` |
 | Dokumentasi pengembangan & roadmap | ✅ tersedia (+ `docs/HANDOFF_PHASE_0.md`) |
-| Phase 1A.1 — Region & Population | ✅ 8 migration (7 tabel + FK sirkular), 7 model Eloquent, 33 test baru; dev & test DB termigrasi; rollback teruji di test DB |
+| Phase 1A.1 — Region & Population | ✅ 8 migration (7 tabel + FK sirkular), 7 model Eloquent, 33 test + review-fix: preflight guard database sebelum RefreshDatabase (17 test guard/metadata tambahan) |
 | Modul bisnis (87 tabel, fitur) | 🔄 **7/87 tabel** selesai (Phase 1A.1: region & population); sisanya Phase 1A.2+; **belum ada** fitur/endpoint bisnis |
 
 ## Checklist Phase 0 (Definition of Done)
@@ -87,6 +87,17 @@
 - [x] Test: 3 file baru — `RegionPopulationSchemaTest` (14), `RegionPopulationModelTest` (8), `RegionPopulationIntegrityTest` (11) → total **63 tes lulus / 449 assertion** di MySQL `rt_rw_digital_test`
 - [x] Verifikasi DB: MySQL 8.4.13; `migrate:fresh` → `rollback --step=8` (0 tabel region tersisa) → `migrate` ulang sukses **hanya di `rt_rw_digital_test`**; `migrate` aditif non-destruktif ke dev `rt_rw_digital` → **17 tabel**; `migrate:status` 12 migration `Ran`
 
+## Review Fix Phase 1A.1 — Database Test Safety Guard (selesai)
+
+- [x] **Preflight guard di `apps/api/tests/TestCase.php`** (`setUpTraits()` override): bila test memakai `RefreshDatabase`, `Tests\Support\TestDatabaseSafetyGuard` memvalidasi konfigurasi lalu koneksi aktual **SEBELUM `parent::setUpTraits()`** — `refreshDatabase()`/migrate:fresh tidak pernah dieksekusi bila gagal (fail closed)
+- [x] Validasi konfigurasi tanpa membuka koneksi: `APP_ENV` = `testing`, `database.default` = `mysql`, `database.connections.mysql.driver` = `mysql`, `database.connections.mysql.database` persis `rt_rw_digital_test` (menolak `rt_rw_digital`/kosong/database lain), `DB_URL` kosong/null
+- [x] Verifikasi koneksi aktual: driver `mysql` + `SELECT DATABASE()` = `rt_rw_digital_test`; pesan kegagalan menyebut penghentian demi keselamatan database TANPA username/password/APP_KEY/URL
+- [x] `phpunit.xml`: `force="true"` pada `APP_ENV`, `DB_CONNECTION`, `DB_DATABASE`, `DB_URL` **+ pasangan `<server>`** untuk keempatnya — sebab di PHPUnit 12 `force="true"` hanya meng-override `putenv`+`$_ENV`, sedangkan Env Laravel (immutable) membaca `$_SERVER` lebih dulu (env eksternal Windows masuk `$_SERVER`)
+- [x] Test guard: `tests/Unit/TestDatabaseSafetyGuardTest.php` (13 test: positif + negatif config/aktual/URL/case environment, tanpa koneksi DB) + `tests/Feature/DatabaseSafetyGuardTest.php` (3 test: urutan preflight vs bootstrap trait via `TraitBootstrapProbe`, preflight positif koneksi aktual `rt_rw_digital_test`, verifikasi force+server xml)
+- [x] Simulasi override env sementara `DB_DATABASE=rt_rw_digital`: suite tetap **80 tes lulus / 964 assertion** di `rt_rw_digital_test`; dev `rt_rw_digital` tidak menerima migration/refresh (tetap **17 tabel**, 12 migrasi `Ran`); env sementara dihapus setelah simulasi
+- [x] Metadata lengkap 7 tabel diuji (`test_full_column_metadata_matches_schema_and_timestamp_policy`): `column_type` + panjang VARCHAR/CHAR, `data_type`, nullability, default value, auto_increment, unsigned, tipe date/timestamp, HMAC `binary(32)`, ciphertext `text`; keputusan timestamp §4 diuji eksplisit (created_at/updated_at nullable tanpa default DB; created_at `CURRENT_TIMESTAMP` pada resident_events/resident_documents)
+- [x] Total suite: **80 tes / 964 assertion** (sebelumnya 63/449); Pint lulus; dokumen sumber v1.5 tidak diubah
+
 ## Temuan yang Perlu Keputusan Pemilik Produk
 
 | ID | Ringkas | Diperlukan sebelum |
@@ -126,9 +137,10 @@
 | `php artisan migrate` | Phase 0: 4 migrasi framework; **Phase 1A.1: 8 migrasi region & population (batch 2)** → dev `rt_rw_digital` kini **17 tabel** (10 framework/scaffold + 7 baru); `migrate:status`: 12 migration `Ran` |
 | Migrasi Phase 1A.1 (`database/migrations/2026_12_26_1000*`) | 7 tabel + FK sirkular; `binary(32)` HMAC & `text` ciphertext terverifikasi di MySQL (dev); 4 CHECK aktif; 12 FK internal; 4 FK ditunda; 4 constraint/index sesuai schema v1.5 |
 | Rollback & migrate ulang (khusus test DB) | `migrate:fresh` → `migrate:rollback --step=8` (0 tabel region tersisa; base 10 tabel) → `migrate` ulang (batch 2) → 17 tabel — dijalankan hanya di `rt_rw_digital_test` |
-| `phpunit.xml` (database uji) | `DB_CONNECTION=mysql`, `DB_DATABASE=rt_rw_digital_test` — database uji terpisah (bukan sqlite); dijaga `DatabaseConfigurationTest` + guard di `RegionPopulationSchemaTest` |
+| `phpunit.xml` (database uji) | `DB_CONNECTION=mysql`, `DB_DATABASE=rt_rw_digital_test`, `DB_URL=` dengan `force="true"` + pasangan `<server>` (tidak dapat ditimpa env eksternal); dijaga `DatabaseConfigurationTest` + preflight guard `TestCase::setUpTraits()` |
 | `php artisan route:list` | `/`, `/up`, `/api/health`, `/sanctum/csrf-cookie` (tidak ada route bisnis baru) |
-| `php artisan test` | **63 tes lulus, 449 assertion** (30 Phase 0 + 33 Phase 1A.1: schema 14, model 8, integritas data 11) — berjalan di database uji MySQL `rt_rw_digital_test` |
+| `php artisan test` | **80 tes lulus, 964 assertion** (63 Phase 1A.1 + 13 unit `TestDatabaseSafetyGuardTest` + 3 feature `DatabaseSafetyGuardTest` + 1 metadata lengkap) — berjalan di database uji MySQL `rt_rw_digital_test`; preflight guard dijalankan sebelum RefreshDatabase |
+| Simulasi override `DB_DATABASE=rt_rw_digital` (env eksternal sementara) | Suite tetap **80 lulus / 964 assertion** (PHPUnit memakai `rt_rw_digital_test`; preflight mengonfirmasi `SELECT DATABASE()` = `rt_rw_digital_test`); dev DB tetap 17 tabel / 12 migrasi `Ran` — tanpa migration/refresh; env sementara dihapus |
 | `php vendor/bin/pint --test` | lulus |
 | `GET /api/health` (live `artisan serve`) | 200, JSON amplop, `X-Request-ID` header — **`status: ok`**, database `ok` (driver mysql, versi 8.4.13), storage `ok` |
 | `GET /sanctum/csrf-cookie` (live) | 204 No Content + `Set-Cookie: XSRF-TOKEN` (terenkripsi) + cookie sesi; CORS `Access-Control-Allow-Origin` = origin frontend + `Allow-Credentials: true` |

@@ -18,7 +18,7 @@
         </include>
     </source>
     <php>
-        <env name="APP_ENV" value="testing"/>
+        <env name="APP_ENV" value="testing" force="true"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
@@ -27,9 +27,19 @@
              `rt_rw_digital_test`. Kredensial (DB_USERNAME/DB_PASSWORD) diambil dari
              apps/api/.env. Buat database uji sekali dengan scripts/setup-local-db.ps1
              atau manual: CREATE DATABASE rt_rw_digital_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; -->
-        <env name="DB_CONNECTION" value="mysql"/>
-        <env name="DB_DATABASE" value="rt_rw_digital_test"/>
-        <env name="DB_URL" value=""/>
+        <!-- force="true" (PHPUnit 12): nilai dari environment luar TIDAK dapat
+             diam-diam mengganti target database test.
+             Catatan: force="true" hanya meng-override putenv + $_ENV; di Windows
+             environment luar juga masuk ke $_SERVER dan Env Laravel membaca
+             $_SERVER lebih dulu. Pasangan <server> memaksa $_SERVER sehingga
+             override dari luar tidak berlaku (diuji di DatabaseSafetyGuardTest). -->
+        <server name="APP_ENV" value="testing"/>
+        <server name="DB_CONNECTION" value="mysql"/>
+        <server name="DB_DATABASE" value="rt_rw_digital_test"/>
+        <server name="DB_URL" value=""/>
+        <env name="DB_CONNECTION" value="mysql" force="true"/>
+        <env name="DB_DATABASE" value="rt_rw_digital_test" force="true"/>
+        <env name="DB_URL" value="" force="true"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
