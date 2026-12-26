@@ -37,6 +37,12 @@ Tujuan: installer bersih → terkunci; login/role/Policy berjalan; data RT/rumah
 Prasyarat: **MySQL 8.0.16+ terpasang**, `IDENTITY_ENCRYPTION_KEY` & `IDENTITY_HMAC_KEY` dibuat.
 
 ### 1A. Migrations & Model dasar
+
+**Progress Phase 1A (sub-tahap):**
+- ✅ **1A.1 — Region & Population (selesai)**: 8 migration (`rws`, `rts`, `houses`, `households`, `residents`, `resident_events`, `resident_documents` + FK sirkular `fk_households_head_resident`) + 7 model (`Rw`, `Rt`, `House`, `Household`, `Resident`, `ResidentEvent`, `ResidentDocument`) + 33 test (schema, relasi, integritas). FK ditunda: `rws.logo_file_id`, `resident_events.recorded_by`, `resident_documents.file_id`, `resident_documents.uploaded_by`.
+- ⏳ **1A.2 — Auth & Organization (berikutnya)**: roles, users v1.5 (ganti scaffold), user_roles, kk_claims, organization_positions, officer_terms + seeder 7 role (F-02) + FK ditunda ke `users` (`fk_resident_events_recorder`, `fk_resident_documents_uploader`).
+- ⏳ **1A.3 — Files & System**: stored_files, settings (aturan rahasia §2.1), audit_logs, notifications + FK ditunda `fk_rws_logo_file`, `fk_resident_documents_file` (+ `officer_terms.photo_file_id`).
+
 - Ganti migration `users` bawaan dengan skema v1.5; sesuaikan model `User` (tanpa kolom `name`; `HasApiTokens`).
 - Migration per grup sesuai MIGRATION_STRATEGY §3: region & population, auth & organization, files/audit/notification, settings; framework tables tetap.
 - Seeder: **7 role MVP** (F-02 diputuskan Phase 0.1.1 — `petugas_keamanan` TIDAK dibuat; seeder idempotent; tambah test memastikan role tersebut tidak ada; lihat `MIGRATION_STRATEGY.md` §2.2), settings awal (patuhi aturan rahasia §2.1).

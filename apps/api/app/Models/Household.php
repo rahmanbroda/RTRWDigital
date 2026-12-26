@@ -1,0 +1,80 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
+
+/**
+ * Kepala Keluarga / KK (tabel `households`) — Phase 1A.1.
+ *
+ * Kolom identitas sensitif `kk_number_ciphertext` + `kk_number_hmac` tidak
+ * memiliki accessor/mutator enkripsi di tahap ini (algoritma di Phase 1B).
+ * Keduanya disembunyikan dari serialisasi array/JSON.
+ */
+class Household extends Model
+{
+    use SoftDeletes;
+
+    protected $table = 'households';
+
+    protected $fillable = [
+        'rw_id',
+        'rt_id',
+        'house_id',
+        'kk_number_ciphertext',
+        'kk_number_hmac',
+        'head_resident_id',
+        'household_status',
+        'address_override',
+        'moved_in_at',
+        'moved_out_at',
+        'notes',
+    ];
+
+    /**
+     * @var list<string>
+     */
+    protected $hidden = [
+        'kk_number_ciphertext',
+        'kk_number_hmac',
+    ];
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'moved_in_at' => 'date',
+            'moved_out_at' => 'date',
+        ];
+    }
+
+    public function rw(): BelongsTo
+    {
+        return $this->belongsTo(Rw::class);
+    }
+
+    public function rt(): BelongsTo
+    {
+        return $this->belongsTo(Rt::class);
+    }
+
+    public function house(): BelongsTo
+    {
+        return $this->belongsTo(House::class);
+    }
+
+    public function headResident(): BelongsTo
+    {
+        return $this->belongsTo(Resident::class, 'head_resident_id');
+    }
+
+    public function residents(): HasMany
+    {
+        return $this->hasMany(Resident::class);
+    }
+}
