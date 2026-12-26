@@ -17,6 +17,20 @@ class RegionPopulationIntegrityTest extends TestCase
 {
     use RefreshDatabase;
 
+    private ?int $recorderUserId = null;
+
+    private function recorderUserId(): int
+    {
+        if ($this->recorderUserId === null) {
+            $this->recorderUserId = (int) DB::table('users')->insertGetId([
+                'username' => 'recorder-'.uniqid(),
+                'password' => 'hash-uji',
+            ]);
+        }
+
+        return $this->recorderUserId;
+    }
+
     public function test_rt_cannot_reference_missing_rw(): void
     {
         $this->assertInsertRejected('rts', ['rw_id' => 999999, 'rt_number' => '001']);
@@ -84,8 +98,8 @@ class RegionPopulationIntegrityTest extends TestCase
         $householdId = $this->insertHousehold($rwId, $rtId);
         $residentId = $this->insertResident($rwId, $householdId);
 
-        $this->assertInsertRejected('resident_events', ['resident_id' => 999999, 'event_type' => 'birth', 'event_date' => '2026-01-01', 'recorded_by' => 1]);
-        $this->assertInsertRejected('resident_events', ['resident_id' => $residentId, 'event_type' => 'move_out', 'event_date' => '2026-01-01', 'destination_rt_id' => 999999, 'recorded_by' => 1]);
+        $this->assertInsertRejected('resident_events', ['resident_id' => 999999, 'event_type' => 'birth', 'event_date' => '2026-01-01', 'recorded_by' => $this->recorderUserId()]);
+        $this->assertInsertRejected('resident_events', ['resident_id' => $residentId, 'event_type' => 'move_out', 'event_date' => '2026-01-01', 'destination_rt_id' => 999999, 'recorded_by' => $this->recorderUserId()]);
 
         // destination_rt_id nullable → event tanpa tujuan RT diterima.
         $this->assertGreaterThan(0, $this->insertEvent($residentId, ['event_type' => 'birth']));
@@ -101,12 +115,13 @@ class RegionPopulationIntegrityTest extends TestCase
         $this->assertInsertRejected('resident_documents', ['resident_id' => 999999, 'document_type' => 'ktp', 'file_id' => 1]);
         $this->assertInsertRejected('resident_documents', ['resident_id' => $residentId, 'resident_event_id' => 999999, 'document_type' => 'ktp', 'file_id' => 1]);
 
-        // file_id & uploaded_by BELUM ber-FK (ditunda ke 1A.2/1A.3) → nilai bebas diterima.
+        // file_id BELUM ber-FK (stored_files ditunda ke Phase 1A.3) → nilai bebas diterima;
+        // uploaded_by SUDAH ber-FK ke users sejak Phase 1A.2.1 → gunakan user nyata.
         $documentId = (int) DB::table('resident_documents')->insertGetId([
             'resident_id' => $residentId,
             'document_type' => 'kk',
             'file_id' => 777777,
-            'uploaded_by' => 888888,
+            'uploaded_by' => $this->recorderUserId(),
         ]);
         $this->assertGreaterThan(0, $documentId);
     }
@@ -125,7 +140,7 @@ class RegionPopulationIntegrityTest extends TestCase
         // chk_residents_status
         $this->assertInsertRejected('residents', ['rw_id' => $rwId, 'household_id' => $householdId, 'full_name' => 'X', 'resident_status' => 'pindah']);
         // chk_resident_events_type
-        $this->assertInsertRejected('resident_events', ['resident_id' => $residentId, 'event_type' => 'married', 'event_date' => '2026-01-01', 'recorded_by' => 1]);
+        $this->assertInsertRejected('resident_events', ['resident_id' => $residentId, 'event_type' => 'married', 'event_date' => '2026-01-01', 'recorded_by' => $this->recorderUserId()]);
 
         // Nilai sah tetap diterima (termasuk gender NULL).
         DB::table('households')->where('id', $householdId)->update(['household_status' => 'moved_out']);
@@ -242,7 +257,7 @@ class RegionPopulationIntegrityTest extends TestCase
             'resident_id' => $residentId,
             'event_type' => 'move_in',
             'event_date' => '2026-01-10',
-            'recorded_by' => 1,
+            'recorded_by' => $this->recorderUserId(),
         ], $overrides));
     }
 

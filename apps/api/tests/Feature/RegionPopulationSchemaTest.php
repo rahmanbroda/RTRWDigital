@@ -248,13 +248,13 @@ class RegionPopulationSchemaTest extends TestCase
         }
     }
 
-    public function test_deferred_foreign_keys_are_not_installed_yet(): void
+    public function test_stored_files_foreign_keys_remain_deferred(): void
     {
+        // Phase 1A.2.1 menyelesaikan fk_resident_events_recorder & fk_resident_documents_uploader
+        // (→ users.id). Yang MASIH ditunda hanya FK menuju stored_files (Phase 1A.3).
         $deferred = [
             ['rws', 'logo_file_id'],
-            ['resident_events', 'recorded_by'],
             ['resident_documents', 'file_id'],
-            ['resident_documents', 'uploaded_by'],
         ];
 
         foreach ($deferred as [$table, $column]) {
@@ -263,7 +263,7 @@ class RegionPopulationSchemaTest extends TestCase
                 [$table, $column]
             );
 
-            $this->assertSame(0, (int) $row->c, "FK {$table}.{$column} harus DITUNDA (belum dipasang) di Phase 1A.1.");
+            $this->assertSame(0, (int) $row->c, "FK {$table}.{$column} harus TETAP DITUNDA (stored_files belum ada, Phase 1A.3).");
         }
 
         // Tabel target fase berikutnya memang belum dibuat.

@@ -2,31 +2,92 @@
 
 namespace App\Models;
 
-// use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Database\Factories\UserFactory;
-use Illuminate\Database\Eloquent\Attributes\Fillable;
-use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Laravel\Sanctum\HasApiTokens;
 
-#[Fillable(['name', 'email', 'password'])]
-#[Hidden(['password', 'remember_token'])]
+/**
+ * Akun pengguna (tabel `users`, skema v1.5) — Phase 1A.2.1.
+ *
+ * - Integrasi Laravel Sanctum dipertahankan (HasApiTokens).
+ * - SoftDeletes: akun dinonaktifkan/diarsipkan, bukan dihapus permanen.
+ * - Kolom identitas sensitif `phone_ciphertext` + `phone_hmac` tidak memiliki
+ *   accessor/mutator enkripsi di tahap ini (algoritma di Phase 1B) dan
+ *   disembunyikan bersama password & remember_token dari serialisasi.
+ */
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
-    use HasFactory, Notifiable;
+    use HasApiTokens, HasFactory, Notifiable, SoftDeletes;
+
+    protected $table = 'users';
+
+    protected $fillable = [
+        'household_id',
+        'username',
+        'phone_ciphertext',
+        'phone_hmac',
+        'email',
+        'email_verified_at',
+        'password',
+        'account_status',
+        'must_change_password',
+        'password_changed_at',
+        'failed_login_count',
+        'locked_until',
+        'last_login_at',
+        'remember_token',
+        'created_by',
+    ];
 
     /**
-     * Get the attributes that should be cast.
-     *
+     * @var list<string>
+     */
+    protected $hidden = [
+        'password',
+        'remember_token',
+        'phone_ciphertext',
+        'phone_hmac',
+    ];
+
+    /**
      * @return array<string, string>
      */
     protected function casts(): array
     {
         return [
             'email_verified_at' => 'datetime',
+            'password_changed_at' => 'datetime',
+            'locked_until' => 'datetime',
+            'last_login_at' => 'datetime',
             'password' => 'hashed',
+            'must_change_password' => 'boolean',
+            'failed_login_count' => 'integer',
         ];
+    }
+
+    public function household(): BelongsTo
+    {
+        return $this->belongsTo(Household::class);
+    }
+
+    public function userRoles(): HasMany
+    {
+        return $this->hasMany(UserRole::class);
+    }
+
+    public function createdBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function createdUsers(): HasMany
+    {
+        return $this->hasMany(self::class, 'created_by');
     }
 }

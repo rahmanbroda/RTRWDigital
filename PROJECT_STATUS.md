@@ -1,6 +1,6 @@
 # PROJECT STATUS — RT/RW DIGITAL
 
-**Terakhir diperbarui:** 26 Desember 2026 · **Fase aktif:** Phase 1A.1 + review-fix database test safety guard selesai di branch `feat/phase-1a.1-region-population` — menunggu review sebelum Phase 1A.2
+**Terakhir diperbarui:** 27 Desember 2026 · **Fase aktif:** Phase 1A.2.1 — Auth Core selesai di branch `feat/phase-1a.2.1-auth-core` — menunggu review sebelum Phase 1A.2.2
 
 ## Ringkasan
 
@@ -10,14 +10,15 @@
 | Pemeriksaan environment | ✅ selesai — **22/22 pemeriksaan lulus** (Phase 0.1.2: `DB_CONNECTION` wajib persis `mysql` tanpa default; identitas MySQL resmi via **allowlist pola awalan** `@@version_comment` — `MySQL Community Server - GPL`, `MySQL Enterprise Server - Commercial`, `MySQL Cluster Community Server - GPL` (prefix, case-sensitive); teks yang hanya memuat kata "MySQL" seperti `Not MySQL Compatible Database Server` ditolak; MariaDB/Percona/fork ditolak; versi ≥ 8.0.16; database `rt_rw_digital` cocok) |
 | Arsitektur & keputusan | ✅ terdokumentasi (`docs/ARCHITECTURE.md`, `ADR-0001.md`, `ADR-0002-MYSQL-ONLY.md`) |
 | Struktur monorepo | ✅ tersedia |
-| Backend Laravel | ✅ Phase 1A.1: 7 tabel region/population + 7 model + test; belum ada endpoint bisnis |
+| Backend Laravel | ✅ Phase 1A.2.1: tabel `roles`, `users` v1.5, `user_roles` + 2 FK users + `RoleSeeder` 7 role + model/test; belum ada endpoint bisnis |
 | Frontend Next.js static export | ✅ terinisialisasi, build `out/` berhasil |
 | Konfigurasi MySQL | ✅ `.env.example` & `.env` lokal siap; user database lokal non-root aktif; database uji `rt_rw_digital_test` tersedia |
 | Keputusan MySQL-only (ADR-0002) | ✅ ditegakkan di `check-env.php`, `setup-local-db.ps1`, `.env.example`, `HealthController`, `phpunit.xml`, `DatabaseServerValidator` |
 | Keputusan produk F-02 & F-04 | ✅ **F-02**: MVP 7 role PRD, `petugas_keamanan` tidak dibuat/di-permission; **F-04**: rahasia tidak disimpan di `settings` |
 | Dokumentasi pengembangan & roadmap | ✅ tersedia (+ `docs/HANDOFF_PHASE_0.md`) |
 | Phase 1A.1 — Region & Population | ✅ 8 migration (7 tabel + FK sirkular), 7 model Eloquent, 33 test + review-fix: preflight guard database sebelum RefreshDatabase (17 test guard/metadata tambahan) |
-| Modul bisnis (87 tabel, fitur) | 🔄 **7/87 tabel** selesai (Phase 1A.1: region & population); sisanya Phase 1A.2+; **belum ada** fitur/endpoint bisnis |
+| Phase 1A.2.1 — Auth Core | ✅ 4 migration (`roles`, `users` v1.5, `user_roles`, 2 FK users), 3 model (`Role`, `User`, `UserRole`), `RoleSeeder` 7 role idempotent, 29 test Auth Core (total suite **109 tes / 1363 assertion**); dev 19 tabel / 16 migration `Ran`; seeder dev 2× identik |
+| Modul bisnis (87 tabel, fitur) | 🔄 **10/87 tabel** selesai (Phase 1A.1: 7 tabel region/population + Phase 1A.2.1: `roles`, `users` v1.5, `user_roles`); sisanya Phase 1A.2.2+; **belum ada** fitur/endpoint bisnis |
 
 ## Checklist Phase 0 (Definition of Done)
 
@@ -98,6 +99,22 @@
 - [x] Metadata lengkap 7 tabel diuji (`test_full_column_metadata_matches_schema_and_timestamp_policy`): `column_type` + panjang VARCHAR/CHAR, `data_type`, nullability, default value, auto_increment, unsigned, tipe date/timestamp, HMAC `binary(32)`, ciphertext `text`; keputusan timestamp §4 diuji eksplisit (created_at/updated_at nullable tanpa default DB; created_at `CURRENT_TIMESTAMP` pada resident_events/resident_documents)
 - [x] Total suite: **80 tes / 964 assertion** (sebelumnya 63/449); Pint lulus; dokumen sumber v1.5 tidak diubah
 
+## Checklist Phase 1A.2.1 — Auth Core (Definition of Done)
+
+- [x] 4 migration baru batch 3 bersifat aditif/non-destruktif: `2026_12_26_200001_create_roles_table`, `2026_12_26_200002_alter_users_table_to_v15_schema` (guard fail-closed: `users` harus kosong; hapus `name` scaffold; kolom/unique/index/FK/CHECK v1.5), `2026_12_26_200003_create_user_roles_table`, `2026_12_26_200004_add_users_foreign_keys_to_region_population_tables`
+- [x] `roles`: 7 kolom, PK `id`, unique `uq_roles_code`; `users` v1.5: 19 kolom tanpa `name`, `phone_hmac BINARY(32)`, `phone_ciphertext TEXT`, default `account_status=pending`, `must_change_password=0`, `failed_login_count=0`; `user_roles`: 11 kolom; semua InnoDB + `utf8mb4_unicode_ci`
+- [x] Index `users`: 4 unique (`uq_users_email`, `uq_users_household`, `uq_users_username`, `uq_users_phone_hmac`), `idx_users_status`; unique scaffold `users_email_unique` terhapus. Index `user_roles`: `uq_user_role_scope`, `idx_user_roles_user_status`, `idx_user_roles_rt`, `idx_user_roles_rw`
+- [x] FK auth lengkap 9: `fk_users_household` (RESTRICT), `fk_users_created_by` (SET NULL), 5 FK `user_roles` (4 RESTRICT + `assigned_by` SET NULL), serta 2 FK Phase 1A.1 yang diselesaikan: `fk_resident_events_recorder` (RESTRICT) dan `fk_resident_documents_uploader` (SET NULL); FK `stored_files` (`rws.logo_file_id`, `resident_documents.file_id`) tetap ditunda Phase 1A.3
+- [x] 3 CHECK constraint aktif & diuji menolak data invalid: `chk_users_status`, `chk_user_roles_dates`, `chk_user_roles_status`
+- [x] Model `Role`, `UserRole` baru; `User` disesuaikan ke skema v1.5 (`HasApiTokens`, `SoftDeletes`, `$fillable` eksplisit, cast, relasi, `$hidden` `password`/`remember_token`/`phone_ciphertext`/`phone_hmac`, tanpa accessor enkripsi); `UserFactory` tanpa `name`; `DatabaseSeeder` hanya memanggil `RoleSeeder` (tanpa user dummy)
+- [x] `RoleSeeder` tepat 7 role MVP berbasis `updateOrCreate` pada unique `code` (aditif, idempotent, tidak menghapus/menimpa data lain); `petugas_keamanan` tidak dibuat; role tidak diubah di `schema_mysql_v1.5.sql` (arsip baseline)
+- [x] Batasan MySQL didokumentasikan (`MIGRATION_STRATEGY.md` §9): `uq_user_role_scope` memuat kolom nullable `rw_id`/`rt_id`, sehingga duplikat scope NULL tidak ditolak DB dan wajib ditegakkan di Service Layer Phase 1C; diuji eksplisit di `AuthCoreIntegrityTest`
+- [x] 29 test baru Auth Core: `AuthCoreSchemaTest` (11), `AuthCoreModelTest` (7), `AuthCoreIntegrityTest` (8), `RoleSeederTest` (3); seluruh suite **109 tes lulus / 1363 assertion** di MySQL `rt_rw_digital_test`; rollback/fresh hanya di `rt_rw_digital_test` (19 tabel, verifikasi bersih), tidak ada operasi destruktif di dev
+- [x] Verifikasi dev `rt_rw_digital`: koneksi aktif MySQL 8.4.13 (`DB_CONNECTION=mysql`, `SELECT DATABASE()` = `rt_rw_digital`); **19 tabel**, **16 migration `Ran`** (batch 1–3); schema/fk/check terverifikasi via `information_schema`
+- [x] `RoleSeeder` dijalankan spesifik 2× di dev (`php artisan db:seed --class=RoleSeeder`): run 1 → 7 role id 1–7; run 2 → tetap 7 role, id/isi/timestamp identik (SHA-256 baris `2c31db221d68b2fa25e2d07cc384db23d2963fc7c609bfafd4067b0a63e4edf2`), tanpa duplikasi, `petugas_keamanan` tidak ada, `users` tetap 0 baris
+- [x] Quality gate: `php -l` seluruh 18 file PHP berubah/baru lolos; `pint --test` lulus; `php artisan test` **109 lulus / 1363 assertion**; dokumentasi `PROJECT_STATUS.md`, `IMPLEMENTATION_ROADMAP.md`, `MIGRATION_STRATEGY.md` §9 diperbarui; dokumen sumber v1.5 tidak diubah
+- [x] Scope dijaga: belum masuk Phase 1A.2.2 (`kk_claims`, `organization_positions`, `officer_terms`), belum ada endpoint/service/controller/Policy/FormRequest/route API/frontend baru; commit & push ke branch `feat/phase-1a.2.1-auth-core`
+
 ## Temuan yang Perlu Keputusan Pemilik Produk
 
 | ID | Ringkas | Diperlukan sebelum |
@@ -134,13 +151,16 @@
 | Pemeriksaan | Hasil |
 |---|---|
 | `php scripts/check-env.php` | **22 OK, 0 FAIL** (Phase 0.1.2) — perintah nyata; DB: `DB_CONNECTION = mysql` (tanpa default), engine MySQL resmi via allowlist pola `@@version_comment` (`8.4.13 | MySQL Community Server - GPL`), versi ≥ 8.0.16, database target cocok `rt_rw_digital` (MariaDB/Percona/fork/teks "Not MySQL ..." ditolak); simulasi `DB_CONNECTION=sqlite` → 4 FAIL, exit 1 |
-| `php artisan migrate` | Phase 0: 4 migrasi framework; **Phase 1A.1: 8 migrasi region & population (batch 2)** → dev `rt_rw_digital` kini **17 tabel** (10 framework/scaffold + 7 baru); `migrate:status`: 12 migration `Ran` |
-| Migrasi Phase 1A.1 (`database/migrations/2026_12_26_1000*`) | 7 tabel + FK sirkular; `binary(32)` HMAC & `text` ciphertext terverifikasi di MySQL (dev); 4 CHECK aktif; 12 FK internal; 4 FK ditunda; 4 constraint/index sesuai schema v1.5 |
-| Rollback & migrate ulang (khusus test DB) | `migrate:fresh` → `migrate:rollback --step=8` (0 tabel region tersisa; base 10 tabel) → `migrate` ulang (batch 2) → 17 tabel — dijalankan hanya di `rt_rw_digital_test` |
+| `php artisan migrate` | Phase 0: 4 migrasi framework; Phase 1A.1: 8 migrasi region & population (batch 2); **Phase 1A.2.1: 4 migrasi auth core (batch 3)** → dev `rt_rw_digital` kini **19 tabel** (10 framework/scaffold + 7 region + `roles` + `user_roles`; `users` dikonversi v1.5); `migrate:status`: 16 migration `Ran` |
+| Migrasi Phase 1A.1 (`database/migrations/2026_12_26_1000*`) | 7 tabel + FK sirkular; `binary(32)` HMAC & `text` ciphertext terverifikasi di MySQL (dev); 4 CHECK aktif; 12 FK internal; 4 FK ditunda saat itu; 4 constraint/index sesuai schema v1.5 |
+| Migrasi Phase 1A.2.1 (`database/migrations/2026_12_26_2000*`) | `roles`, `users` v1.5 (19 kolom, tanpa `name`), `user_roles` (11 kolom), 2 FK users Phase 1A.1 selesai; 3 CHECK auth aktif; 9 FK auth; unique/index sesuai schema v1.5; FK `stored_files` tetap ditunda |
+| `RoleSeeder` di dev `rt_rw_digital` | Dijalankan spesifik 2× (`db:seed --class=RoleSeeder`): run 1 → 7 role id 1–7; run 2 → tetap 7, id/isi/timestamp identik, SHA-256 baris sama, tanpa duplikasi; `petugas_keamanan` tidak ada; `users` tetap 0 |
+| Rollback & migrate ulang (khusus test DB) | `migrate:fresh`/`rollback` hanya dijalankan di `rt_rw_digital_test` (19 tabel, verifikasi bersih); tidak pernah dijalankan di dev `rt_rw_digital` |
 | `phpunit.xml` (database uji) | `DB_CONNECTION=mysql`, `DB_DATABASE=rt_rw_digital_test`, `DB_URL=` dengan `force="true"` + pasangan `<server>` (tidak dapat ditimpa env eksternal); dijaga `DatabaseConfigurationTest` + preflight guard `TestCase::setUpTraits()` |
 | `php artisan route:list` | `/`, `/up`, `/api/health`, `/sanctum/csrf-cookie` (tidak ada route bisnis baru) |
-| `php artisan test` | **80 tes lulus, 964 assertion** (63 Phase 1A.1 + 13 unit `TestDatabaseSafetyGuardTest` + 3 feature `DatabaseSafetyGuardTest` + 1 metadata lengkap) — berjalan di database uji MySQL `rt_rw_digital_test`; preflight guard dijalankan sebelum RefreshDatabase |
-| Simulasi override `DB_DATABASE=rt_rw_digital` (env eksternal sementara) | Suite tetap **80 lulus / 964 assertion** (PHPUnit memakai `rt_rw_digital_test`; preflight mengonfirmasi `SELECT DATABASE()` = `rt_rw_digital_test`); dev DB tetap 17 tabel / 12 migrasi `Ran` — tanpa migration/refresh; env sementara dihapus |
+| `php -l` file PHP berubah/baru | **18 file lolos** (migration, model, seeder, factory, test, support) — sebelum & sesudah Pint |
+| `php artisan test` | **109 tes lulus, 1363 assertion** (80 sebelumnya + 29 Auth Core: `AuthCoreSchemaTest` 11, `AuthCoreIntegrityTest` 8, `AuthCoreModelTest` 7, `RoleSeederTest` 3) — berjalan di database uji MySQL `rt_rw_digital_test`; preflight guard dijalankan sebelum RefreshDatabase |
+| Simulasi override `DB_DATABASE=rt_rw_digital` (env eksternal sementara) | Suite tetap **80 lulus / 964 assertion** saat Phase 1A.1 (PHPUnit memakai `rt_rw_digital_test`; preflight mengonfirmasi `SELECT DATABASE()` = `rt_rw_digital_test`); dev DB tetap 17 tabel / 12 migrasi `Ran` — tanpa migration/refresh; env sementara dihapus. Setelah Phase 1A.2.1 dev tetap utuh 19 tabel / 16 migration `Ran`; suite berjalan di `rt_rw_digital_test` |
 | `php vendor/bin/pint --test` | lulus |
 | `GET /api/health` (live `artisan serve`) | 200, JSON amplop, `X-Request-ID` header — **`status: ok`**, database `ok` (driver mysql, versi 8.4.13), storage `ok` |
 | `GET /sanctum/csrf-cookie` (live) | 204 No Content + `Set-Cookie: XSRF-TOKEN` (terenkripsi) + cookie sesi; CORS `Access-Control-Allow-Origin` = origin frontend + `Allow-Credentials: true` |
@@ -152,7 +172,7 @@
 
 ## Hal yang Sengaja Belum Dibuat
 
-- 80 tabel bisnis tersisa (Phase 1A.2+: roles, users v1.5, user_roles, kk_claims, organization_positions, officer_terms, stored_files, settings, audit_logs, notifications, dst.) — 7 tabel region & population sudah selesai di Phase 1A.1
+- 77 tabel bisnis tersisa (Phase 1A.2.2+: kk_claims, organization_positions, officer_terms, stored_files, settings, audit_logs, notifications, dst.) — 7 tabel region & population selesai di Phase 1A.1; `roles`, `users` v1.5, `user_roles` selesai di Phase 1A.2.1 (total 10/87 tabel bisnis)
 - Login/registrasi/role/Policy nyata (AuthProvider masih `guest`)
 - Web installer `/install`
 - Semua modul bisnis (AUT/WRG/IUR/KAS/SRT/INF/KGT/TGS/ADU/SOS/DCC/BNS)
@@ -162,10 +182,13 @@
 ## Langkah Berikutnya (urutan)
 
 1. ✅ **F-02 sudah diputuskan (Phase 0.1.1)**: 7 role MVP, tanpa `petugas_keamanan` (`docs/database/MIGRATION_STRATEGY.md` §2.2). Putuskan **F-01/F-03/F-05** sebelum Phase 3.
-2. ✅ **Phase 1A.1 selesai**: 7 tabel region & population + 7 model + 33 test (lihat checklist di atas). Berikutnya **Phase 1A.2**: roles, users v1.5 (ganti scaffold), user_roles, kk_claims, organization_positions, officer_terms + seeder **7 role** (idempotent; test memastikan `petugas_keamanan` tidak dibuat) + FK ditunda `resident_events.recorded_by` & `resident_documents.uploaded_by`.
-3. **Phase 1A.3**: stored_files, settings (aturan rahasia §2.1), audit_logs, notifications + FK ditunda `rws.logo_file_id` & `resident_documents.file_id`.
-4. Lanjut Phase 1B–1E sesuai `docs/IMPLEMENTATION_ROADMAP.md`.
+2. ✅ **Phase 1A.1 selesai**: 7 tabel region & population + 7 model + 33 test (lihat checklist di atas).
+3. ✅ **Phase 1A.2.1 — Auth Core selesai (menunggu review)**: `roles`, `users` v1.5, `user_roles`, `RoleSeeder` 7 role idempotent, 2 FK users (`fk_resident_events_recorder`, `fk_resident_documents_uploader`); dev 19 tabel / 16 migration `Ran`. **Jangan lanjut ke Phase 1A.2.2 sebelum review disetujui.**
+4. **Phase 1A.2.2 (setelah review)**: `kk_claims`, `organization_positions`, `officer_terms` + FK terkait.
+5. **Phase 1A.3**: stored_files, settings (aturan rahasia §2.1), audit_logs, notifications + FK ditunda `rws.logo_file_id` & `resident_documents.file_id`.
+6. Lanjut Phase 1B–1E sesuai `docs/IMPLEMENTATION_ROADMAP.md`.
 
 > ✅ Prasyarat environment sudah terpenuhi: MySQL 8.4.13, kredensial `.env`, `check-env` 22/22 OK, migrasi tabel framework berjalan.
 > Rincian serah terima Phase 0/0.1 (struktur, konfigurasi, hasil uji, temuan terbuka, perintah): `docs/HANDOFF_PHASE_0.md`.
 > Phase 1A.1 (branch `feat/phase-1a.1-region-population`): 8 migration (7 tabel + FK sirkular), 7 model, total 63 tes / 449 assertion; dev DB aditif 17 tabel; FK ditunda menunggu Phase 1A.2 (`users`) & 1A.3 (`stored_files`) — lihat `docs/database/MIGRATION_STRATEGY.md` §7.
+> Phase 1A.2.1 (branch `feat/phase-1a.2.1-auth-core`): 4 migration batch 3 (roles, users v1.5, user_roles, 2 FK users), 3 model, RoleSeeder 7 role idempotent, total suite 109 tes / 1363 assertion; dev DB aditif 19 tabel / 16 migration `Ran`; seeder dev 2× identik; sisa FK menunggu Phase 1A.3 — lihat `docs/database/MIGRATION_STRATEGY.md` §9.
