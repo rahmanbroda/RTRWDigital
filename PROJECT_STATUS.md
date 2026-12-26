@@ -1,6 +1,6 @@
 # PROJECT STATUS — RT/RW DIGITAL
 
-**Terakhir diperbarui:** 27 Desember 2026 · **Fase aktif:** Phase 1A.2.2 — Claims & Organization: implementasi dan validasi selesai di branch `feat/phase-1a.2.2-claims-organization` — **siap code review (PR belum di-merge)**
+**Terakhir diperbarui:** 27 Desember 2026 · **Fase aktif:** Phase 1A.2.2 — Claims & Organization **sudah merged ke `main` melalui PR #4** (merge commit `8c0199302195cf364fa01ca5302dc5e21786e833`) · **Berikutnya:** Phase 1A.3 — Files & System (belum dimulai)
 
 ## Ringkasan
 
@@ -10,7 +10,7 @@
 | Pemeriksaan environment | ✅ selesai — **22/22 pemeriksaan lulus** (Phase 0.1.2: `DB_CONNECTION` wajib persis `mysql` tanpa default; identitas MySQL resmi via **allowlist pola awalan** `@@version_comment` — `MySQL Community Server - GPL`, `MySQL Enterprise Server - Commercial`, `MySQL Cluster Community Server - GPL` (prefix, case-sensitive); teks yang hanya memuat kata "MySQL" seperti `Not MySQL Compatible Database Server` ditolak; MariaDB/Percona/fork ditolak; versi ≥ 8.0.16; database `rt_rw_digital` cocok) |
 | Arsitektur & keputusan | ✅ terdokumentasi (`docs/ARCHITECTURE.md`, `ADR-0001.md`, `ADR-0002-MYSQL-ONLY.md`) |
 | Struktur monorepo | ✅ tersedia |
-| Backend Laravel | ✅ Phase 1A.2.2 (siap review): tabel `kk_claims`, `organization_positions`, `officer_terms` + 3 model + relasi balik + 25 test; `main` masih berisi hingga Phase 1A.2.1; belum ada endpoint bisnis |
+| Backend Laravel | ✅ **Phase 1A.2.2 merged ke `main`** (PR #4): tabel `kk_claims`, `organization_positions`, `officer_terms` + 3 model + relasi balik + 25 test; implementasi backend mencakup Phase 1A.1 → 1A.2.2; belum ada endpoint bisnis |
 | Frontend Next.js static export | ✅ terinisialisasi, build `out/` berhasil |
 | Konfigurasi MySQL | ✅ `.env.example` & `.env` lokal siap; user database lokal non-root aktif; database uji `rt_rw_digital_test` tersedia |
 | Keputusan MySQL-only (ADR-0002) | ✅ ditegakkan di `check-env.php`, `setup-local-db.ps1`, `.env.example`, `HealthController`, `phpunit.xml`, `DatabaseServerValidator` |
@@ -18,8 +18,8 @@
 | Dokumentasi pengembangan & roadmap | ✅ tersedia (+ `docs/HANDOFF_PHASE_0.md`) |
 | Phase 1A.1 — Region & Population | ✅ 8 migration (7 tabel + FK sirkular), 7 model Eloquent, 33 test + review-fix: preflight guard database sebelum RefreshDatabase (17 test guard/metadata tambahan) |
 | Phase 1A.2.1 — Auth Core | ✅ **Merged ke `main` melalui PR #3** — 4 migration (`roles`, `users` v1.5, `user_roles`, 2 FK users), 3 model (`Role`, `User`, `UserRole`), `RoleSeeder` 7 role idempotent, 29 test Auth Core (total suite saat itu **109 tes / 1363 assertion**); dev 19 tabel / 16 migration `Ran`; seeder dev 2× identik |
-| Phase 1A.2.2 — Claims & Organization | ✅ **Implementasi dan validasi selesai; siap code review (PR belum di-merge)** — 3 migration (`kk_claims`, `organization_positions`, `officer_terms`), 3 model (`KkClaim`, `OrganizationPosition`, `OfficerTerm`) + relasi balik di 5 model lama, 25 test (schema 11 / model 6 / integrity 8); suite **134 tes / 1823 assertion**; dev 22 tabel / 19 migration `Ran`; FK `officer_terms.photo_file_id` masih ditunda ke Phase 1A.3 |
-| Modul bisnis (87 tabel, fitur) | 🔄 **13/87 tabel** telah diimplementasikan: **10 tabel sudah merged ke `main`** (Phase 1A.1: 7 tabel region/population + Phase 1A.2.1: `roles`, `users` v1.5, `user_roles`), sedangkan **3 tabel tambahan** (`kk_claims`, `organization_positions`, `officer_terms`) sudah selesai diimplementasikan dan divalidasi, tetapi **masih menunggu review dan merge PR Phase 1A.2.2**; **belum ada** fitur/endpoint bisnis |
+| Phase 1A.2.2 — Claims & Organization | ✅ **Merged ke `main` melalui PR #4** (merge commit `8c0199302195cf364fa01ca5302dc5e21786e833`) — 3 migration (`kk_claims`, `organization_positions`, `officer_terms`), 3 model (`KkClaim`, `OrganizationPosition`, `OfficerTerm`) + relasi balik di 5 model lama, 25 test (schema 11 / model 6 / integrity 8); suite **134 tes / 1823 assertion**; dev 22 tabel / 19 migration `Ran`; FK `officer_terms.photo_file_id` masih ditunda ke Phase 1A.3 |
+| Modul bisnis (87 tabel, fitur) | 🔄 **13/87 tabel sudah merged ke `main` melalui PR #3 dan PR #4.** Terdiri dari 7 tabel Region & Population (Phase 1A.1), 3 tabel Auth Core (Phase 1A.2.1), dan 3 tabel Claims & Organization (Phase 1A.2.2). **74 tabel tersisa** untuk Phase 1A.3 dan fase berikutnya. **Belum ada** fitur/endpoint bisnis |
 
 ## Checklist Phase 0 (Definition of Done)
 
@@ -133,7 +133,7 @@
 - [x] Quality gate: `php artisan test` **134 lulus / 1823 assertion**; `pint --test` lulus tanpa pelanggaran; `php -l` 14 file PHP berubah/baru lolos; `git diff --check` bersih setelah perbaikan blank line EOF
 - [x] Dokumentasi diperbarui: `MIGRATION_STRATEGY.md` (§3 status grup 02, §9 tanda 1A.2.1 merged, §10 baru), `PROJECT_STATUS.md`, `docs/IMPLEMENTATION_ROADMAP.md`; dokumen sumber v1.5 (PRD, DB Design, `schema_mysql_v1.5.sql`) **tidak diubah**
 - [x] Batasan fase dijaga: FK `officer_terms.photo_file_id` tetap ditunda ke Phase 1A.3; belum ada endpoint/controller/service/route/Policy/FormRequest/notifikasi/upload/enkripsi identitas
-- [ ] **PR Phase 1A.2.2 belum di-merge** — menunggu review reviewer; status fase tetap "siap code review" sampai PR disetujui dan di-merge
+- [x] **PR Phase 1A.2.2 sudah di-merge ke `main` melalui PR #4** (merge commit `8c0199302195cf364fa01ca5302dc5e21786e833`, 27 Desember 2026) — Phase 1A.2.2 tuntas secara administratif
 
 ## Temuan yang Perlu Keputusan Pemilik Produk
 
@@ -192,7 +192,7 @@
 
 ## Hal yang Sengaja Belum Dibuat
 
-- 74 tabel bisnis tersisa (Phase 1A.3+: stored_files, settings, audit_logs, notifications, dst.) — 7 tabel region & population selesai di Phase 1A.1 dan sudah merged ke `main`; `roles`, `users` v1.5, `user_roles` selesai di Phase 1A.2.1 dan sudah merged ke `main` (PR #3); `kk_claims`, `organization_positions`, `officer_terms` selesai diimplementasikan & divalidasi di Phase 1A.2.2 tetapi **belum di-merge** (menunggu review)
+- 74 tabel bisnis tersisa (Phase 1A.3+: `stored_files`, `settings`, `audit_logs`, `notifications`, dst.) — 7 tabel Region & Population selesai di Phase 1A.1 dan merged ke `main`; `roles`, `users` v1.5, `user_roles` selesai di Phase 1A.2.1 dan merged ke `main` (PR #3); `kk_claims`, `organization_positions`, `officer_terms` selesai di Phase 1A.2.2 dan merged ke `main` (PR #4). Total **13/87 tabel sudah merged**
 - FK `officer_terms.photo_file_id` → `stored_files.id` (`fk_officer_terms_photo`, SET NULL) masih **ditunda sampai Phase 1A.3** karena tabel `stored_files` belum dibuat; kolomnya sudah ada sebagai `BIGINT UNSIGNED NULL` tanpa integritas referensial
 - Service Layer belum dibuat: normalisasi nilai case-insensitive (`claim_type`, `status`, `scope_type`) serta penegakan aturan duplikasi scope/klaim aktif wajib ditegakkan di layer ini (Phase 1C) — mengingat CHECK memakai kolasi `utf8mb4_unicode_ci` dan unique index memuat kolom nullable
 - Claim workflow/approval KK, endpoint/controller/routing API, authentication flow, authorization/Policy, notifikasi, upload file, enkripsi/dekripsi identitas, dan frontend untuk Phase 1A.2.2 — di luar cakupan fase ini
@@ -205,14 +205,16 @@
 ## Langkah Berikutnya (urutan)
 
 1. ✅ **F-02 sudah diputuskan (Phase 0.1.1)**: 7 role MVP, tanpa `petugas_keamanan` (`docs/database/MIGRATION_STRATEGY.md` §2.2). Putuskan **F-01/F-03/F-05** sebelum Phase 3.
-2. ✅ **Phase 1A.1 selesai**: 7 tabel region & population + 7 model + 33 test (lihat checklist di atas).
-3. ✅ **Phase 1A.2.1 — Auth Core selesai**: `roles`, `users` v1.5, `user_roles`, `RoleSeeder` 7 role idempotent, 2 FK users (`fk_resident_events_recorder`, `fk_resident_documents_uploader`); dev 19 tabel / 16 migration `Ran`. **Merged ke `main` melalui PR #3.**
-4. ✅ **Phase 1A.2.2 — Claims & Organization: implementasi dan validasi selesai; siap code review (PR belum di-merge)**: `kk_claims`, `organization_positions`, `officer_terms` + 11 FK + 4 CHECK, 3 model baru + relasi balik, 25 test (schema/model/integrity), suite 134 tes / 1823 assertion, Pint & PHP lint lulus; migration dev aditif diterapkan → 22 tabel / 19 migration `Ran`. **Langkah berikutnya adalah review PR — belum merged.**
-5. **Review PR Phase 1A.2.2**: reviewer memeriksa diff, deskripsi PR, hasil test, verifikasi migration dev, dan catatan penyimpangan DDL v1.5.
-6. **Perbaikan berdasarkan temuan review**: perbaiki pada branch `feat/phase-1a.2.2-claims-organization` dan jalankan ulang seluruh quality gate (test suite, Pint, `php -l`, `git diff --check`).
-7. **Merge setelah persetujuan**: merge PR Phase 1A.2.2 ke `main` hanya setelah reviewer menyetujui; baru setelah itu status fase boleh ditandai merged/closed.
-8. **Persiapan Phase 1A.3 sesuai roadmap**: stored_files, settings (aturan rahasia §2.1), audit_logs, notifications + FK ditunda `fk_rws_logo_file`, `fk_resident_documents_file`, dan `fk_officer_terms_photo`.
-9. Lanjut Phase 1B–1E sesuai `docs/IMPLEMENTATION_ROADMAP.md`.
+2. ✅ **Phase 1A.1 — Region & Population selesai**: 8 migration (7 tabel + FK sirkular), 7 model, 33 test; sudah merged ke `main`.
+3. ✅ **Phase 1A.2.1 — Auth Core selesai**: `roles`, `users` v1.5, `user_roles`, `RoleSeeder` 7 role idempotent, 2 FK users (`fk_resident_events_recorder`, `fk_resident_documents_uploader`). **Merged ke `main` melalui PR #3.**
+4. ✅ **Phase 1A.2.2 — Claims & Organization selesai**: `kk_claims`, `organization_positions`, `officer_terms` + 11 FK + 4 CHECK, 3 model baru + relasi balik, 25 test (schema/model/integrity); suite 134 tes / 1823 assertion. **Merged ke `main` melalui PR #4** (merge commit `8c0199302195cf364fa01ca5302dc5e21786e833`). Grup 02 (auth & organization) tuntas.
+5. **Persiapan Phase 1A.3 — Files & System** (belum dimulai):
+   - `stored_files` (grup 03)
+   - `settings` — patuhi aturan rahasia §2.1 (tidak menyimpan password/token/kunci enkripsi)
+   - `audit_logs`
+   - `notifications`
+   - Penyelesaian tiga FK tertunda: `fk_rws_logo_file` (`rws.logo_file_id`), `fk_resident_documents_file` (`resident_documents.file_id`), `fk_officer_terms_photo` (`officer_terms.photo_file_id`)
+6. Lanjut Phase 1B–1E sesuai `docs/IMPLEMENTATION_ROADMAP.md`.
 
 > ✅ Prasyarat environment sudah terpenuhi: MySQL 8.4.13, kredensial `.env`, `check-env` 22/22 OK, migrasi tabel framework berjalan.
 > Rincian serah terima Phase 0/0.1 (struktur, konfigurasi, hasil uji, temuan terbuka, perintah): `docs/HANDOFF_PHASE_0.md`.

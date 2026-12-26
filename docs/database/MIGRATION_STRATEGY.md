@@ -1,6 +1,6 @@
 # MIGRATION STRATEGY — DARI schema_mysql_v1.5.sql KE LARAVEL MIGRATIONS
 
-**Status:** Phase 1A.1 (grup 01 region & population), Phase 1A.2.1 (grup 02 bagian pertama: `roles`, `users` v1.5, `user_roles`, seeder 7 role, 2 FK users) dan Phase 1A.2.2 (grup 02 bagian kedua: `kk_claims`, `organization_positions`, `officer_terms`) sudah diimplementasikan — lihat §7, §9, dan §10. **Grup 02 selesai**; grup 03+ belum.
+**Status:** Phase 1A.1 (grup 01 region & population) **selesai**; Phase 1A.2.1 (grup 02 bagian pertama: `roles`, `users` v1.5, `user_roles`, seeder 7 role, 2 FK users) **merged ke `main` melalui PR #3**; Phase 1A.2.2 (grup 02 bagian kedua: `kk_claims`, `organization_positions`, `officer_terms`) **merged ke `main` melalui PR #4**. **Grup 02 (Auth & Organization) tuntas dan sudah merged** — lihat §7, §9, dan §10. Grup 03 (`files_system`) dan seterusnya **belum diimplementasikan**.
 **Sumber kebenaran:** `schema_mysql_v1.5.sql` (87 tabel) — jangan menyimpang tanpa ADR.
 
 ## 1. Prinsip
@@ -57,8 +57,8 @@ Keputusan pemilik produk atas temuan F-02 — wajib dipatuhi saat seeder dibuat 
    password_reset_tokens, personal_access_tokens (Sanctum); users(scaffold → diganti)
 01 region_population ✅ TERIMPLEMENTASI (Phase 1A.1): rws, rts, houses, households, residents, resident_events, resident_documents
    (+ FK sirkular households.head_resident_id → residents via migration terpisah; resident_documents.resident_event_id)
-02 auth_organization: roles, users (v1.5), user_roles ✅ TERIMPLEMENTASI (Phase 1A.2.1);
-   kk_claims, organization_positions, officer_terms BELUM (Phase 1A.2.2)
+02 auth_organization ✅ TERIMPLEMENTASI & MERGED: roles, users (v1.5), user_roles (Phase 1A.2.1 — PR #3);
+   kk_claims, organization_positions, officer_terms (Phase 1A.2.2 — PR #4). Grup 02 TUNTAS.
 03 files_system: stored_files, settings, audit_logs, notifications
    (+ FK rws.logo_file_id, officer_terms.photo_file_id)
 04 cash_accounts_due_types: cash_accounts, cash_categories, due_types, due_type_rt_targets,
@@ -173,14 +173,20 @@ Catatan penting untuk Phase 1A.2/1A.3:
 - **Seeder**: `RoleSeeder` mengisi tepat 7 role MVP sesuai §2.2 lewat `updateOrCreate` pada unique `code` (idempotent); `DatabaseSeeder` hanya memanggil `RoleSeeder` dan tidak membuat user dummy. Role `petugas_keamanan` tidak dibuat.
 - **Timestamp**: `roles`, `users`, `user_roles` memakai `$table->timestamps()` nullable tanpa default DB sesuai §4 (keputusan disengaja; `users.created_at`/`updated_at` mewarisi bentuk scaffold).
 - **Keterbatasan MySQL (didokumentasikan, baseline tidak diubah)**: `uq_user_role_scope (user_id, role_id, rw_id, rt_id, assignment_status)` memuat kolom nullable `rw_id`/`rt_id`. MySQL menganggap NULL berbeda pada unique index, sehingga penugasan ber-scope NULL (role RW/global) tidak ter-deduplikasi otomatis oleh index; aturan duplikasi scope **wajib** ditegakkan di Service Layer (Phase 1C). Diuji eksplisit di `AuthCoreIntegrityTest`.
-- **FK belum selesai**: hanya FK menuju `stored_files` (`rws.logo_file_id`, `resident_documents.file_id`) yang tetap ditunda ke Phase 1A.3.
+- **FK belum selesai**: FK menuju `stored_files` tetap ditunda ke Phase 1A.3 — `rws.logo_file_id`, `resident_documents.file_id`, dan (dari Phase 1A.2.2) `officer_terms.photo_file_id` (lihat §10 dan §7).
 - **Test baru (29)**: `AuthCoreSchemaTest` (11 — struktur/kolom/metadata/index/FK/CHECK), `AuthCoreModelTest` (7 — model/cast/hidden/SoftDeletes/Sanctum/relasi), `AuthCoreIntegrityTest` (8 — FK/CHECK/unique/aturan hapus + batasan NULL), `RoleSeederTest` (3 — tepat 7 role, idempotent, tanpa `petugas_keamanan`). Total suite: **109 tes lulus / 1363 assertion** di `rt_rw_digital_test`; `pint --test` lulus; `php -l` seluruh file PHP perubahan lolos.
 - **Verifikasi dev `rt_rw_digital`** (aditif, non-destruktif): koneksi aktif MySQL 8.4.13, `SELECT DATABASE()` = `rt_rw_digital`; **19 tabel**, **16 migration `Ran`** (batch 1–3). `RoleSeeder` dijalankan spesifik 2× via `php artisan db:seed --class=RoleSeeder`: eksekusi 1 menghasilkan 7 role (id 1–7); eksekusi 2 tetap 7 role dengan id/isi/timestamp identik (SHA-256 baris sama), tanpa duplikasi, `petugas_keamanan` tidak ada, `users` tetap kosong. `migrate:fresh`/`rollback` tidak dijalankan di dev (hanya di `rt_rw_digital_test` pada verifikasi sebelumnya).
 - **Belum termasuk 1A.2.1**: `kk_claims`, `organization_positions`, `officer_terms` (Phase 1A.2.2); enum PHP; endpoint/controller/service auth.
 
 ## 10. Status Implementasi Phase 1A.2.2 (Grup 02 Bagian Kedua — KK Claims & Organization)
 
-**Grup 02 bagian kedua `claims_organization` — selesai (Phase 1A.2.2, branch `feat/phase-1a.2.2-claims-organization`). Grup 02 (auth & organization) kini TUNTAS.**
+**Grup 02 bagian kedua `claims_organization` — SELESAI dan MERGED ke `main` (Phase 1A.2.2). Grup 02 (auth & organization) kini TUNTAS.**
+
+- **Status:** selesai dan merged ke `main`
+- **PR:** [#4 — Claims & Organization](https://github.com/rahmanbroda/RTRWDigital/pull/4)
+- **Merge commit:** `8c0199302195cf364fa01ca5302dc5e21786e833`
+- **Branch implementasi:** `feat/phase-1a.2.2-claims-organization`
+- **Commit implementasi:** `5d865c7ec0ac26f8304c72f376182f1db97abf5a`
 
 | # | Migration | Tabel / objek |
 |---|---|---|
@@ -253,4 +259,13 @@ Kolom `photo_file_id` sudah ada sebagai `BIGINT UNSIGNED NULL` tanpa integritas 
 
 Database development `rt_rw_digital` **tidak** menerima `migrate:fresh`, `db:wipe`, rollback, `DROP`, atau `TRUNCATE` pada fase ini.
 
-**Belum termasuk Phase 1A.2.2 (batasan lingkup):** workflow/claim service & approval, endpoint/controller/routing, authentication flow, authorization/Policy, notifikasi, upload file, enkripsi/dekripsi identitas, dan Service Layer Phase 1C. Tabel `stored_files`/`settings`/`audit_logs`/`notifications` belum dibuat (Phase 1A.3).
+**Batasan cakupan implementasi Phase 1A.2.2 (fitur yang tetap belum dibuat):** meskipun PR #4 sudah merged, fitur-fitur berikut **sengaja tidak termasuk** ruang lingkup Phase 1A.2.2 dan tetap menjadi pekerjaan fase berikutnya sesuai roadmap — bukan bagian yang ikut selesai oleh merge tersebut:
+
+- **Claim service dan workflow approval** KK (pengajuan → review → keputusan → pengisian lock `active_*`).
+- **Endpoint, controller, dan routing** API (belum ada satu pun route bisnis).
+- **Authentication flow** (login/registrasi/sesi) dan **authorization/Policy**.
+- **Notifikasi** dan **upload file**.
+- **Enkripsi/dekripsi identitas** (algoritma ciphertext + HMAC ditetapkan di Phase 1B/1C).
+- **Service Layer Phase 1C** — termasuk normalisasi nilai case-insensitive dan penegakan aturan duplikasi scope/klaim aktif.
+
+Tabel `stored_files`/`settings`/`audit_logs`/`notifications` juga belum dibuat (Phase 1A.3).
