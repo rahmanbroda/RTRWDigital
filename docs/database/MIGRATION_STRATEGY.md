@@ -38,6 +38,18 @@ Wajib dipatuhi saat tabel `settings` (grup 03) diimplementasikan dan dipakai mod
 4. Jangan menyimpan nilai rahasia di database dan jangan mencetaknya di log, pesan error, atau respons API.
 5. Seeder/test dilarang menuliskan nilai rahasia nyata ke `settings`; gunakan nilai contoh yang aman atau kosong.
 
+## 2.2 Aturan seeder role Phase 1A (F-02 — diputuskan Phase 0.1.1)
+
+Keputusan pemilik produk atas temuan F-02 — wajib dipatuhi saat seeder dibuat di Phase 1A:
+
+1. MVP hanya memakai **tujuh role** yang tercantum dalam PRD v1.5: `ketua_rw`, `sekretaris_rw`, `bendahara_rw`, `ketua_rt`, `sekretaris_rt`, `bendahara_rt`, `warga`.
+2. Role `petugas_keamanan` **tidak dibuat** dalam seeder MVP, **tidak diberi permission**, dan **tidak boleh dipakai untuk otorisasi**.
+3. Seeder roles harus **idempotent** (mis. `upsert`/`firstOrCreate` berbasis `code`) dan hanya mengisi tujuh role tersebut.
+4. Tambahkan test yang memastikan: jumlah role setelah seeding = 7 dan `petugas_keamanan` **tidak ada** di tabel `roles`.
+5. Jangan membuat permission/ability untuk role yang belum disetujui.
+6. Dokumen sumber `schema_mysql_v1.5.sql` (INSERT 8 role termasuk `petugas_keamanan`) tetap dipertahankan sebagai arsip baseline dan **tidak diubah**; penyesuaian seed dari 8 menjadi 7 role dilakukan ketika seeder Phase 1A dibuat, bukan dengan mengubah SQL sumber.
+7. Role tersebut dapat dipertimbangkan kembali pada pengembangan berikutnya setelah definisi tugas dan matriks akses disetujui.
+
 ## 3. Urutan Migration yang Direncanakan (Phase 1+)
 
 ```text
@@ -65,7 +77,7 @@ Wajib dipatuhi saat tabel `settings` (grup 03) diimplementasikan dan dipakai mod
    social_aid_eligibility, social_aid_marks, social_aid_applications, social_aid_decisions,
    social_aid_decision_items, social_aid_distributions, social_aid_logs
 11 p2_import: newcomers, visitors, assets, asset_loans, data_import_batches, data_import_rows
-12 seeds: roles (8 minus keputusan F-02), data_consistency_rules (12), settings awal
+12 seeds: 7 role MVP (F-02: TANPA petugas_keamanan), data_consistency_rules (12), settings awal
 ```
 
 Catatan urutan: `users.household_id → households` (grup 01) dan `user_roles/kk_claims → users`.
@@ -78,8 +90,8 @@ dibuat berurutan dalam grup 08. `letter_approvals.slot_id → letter_type_attach
 - **Timestamps**: nullable DATETIME/TIMESTAMP standar Laravel; jangan campur dengan default DB.
   Tabel tanpa `updated_at` di SQL (mis. `notifications`, `*_logs`) → `timestamp('created_at')->useCurrent()`.
 - **Nama constraint** mengikuti SQL v1.5 (`fk_*`, `uq_*`, `chk_*`) agar mudah dicocokkan dengan dokumen.
-- Jika temuan audit (F-01 `rt_rejected/printed/cancelled`, F-02 role, dst.) mengubah CHECK/kolom →
-  catat ADR revisi + update dokumen desain.
+- Jika temuan audit (mis. F-01 `rt_rejected/printed/cancelled`) mengubah CHECK/kolom →
+  catat ADR revisi + update dokumen desain. (F-02 sudah diputuskan: lihat §2.2.)
 
 ## 5. Verifikasi Setelah Setiap Grup Migration
 

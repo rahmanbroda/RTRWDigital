@@ -9,12 +9,22 @@
  * Script ini hanya MEMERIKSA. Tidak membuat database, tidak menjalankan migrasi,
  * dan tidak mengubah konfigurasi sistem.
  *
- * Keputusan database (ADR-0002): proyek HANYA mendukung MySQL 8.0.16+.
- * MariaDB ditolak secara eksplisit. Koneksi wajib ke database yang
- * dikonfigurasi (DB_DATABASE), bukan sekadar terhubung ke server.
+ * Keputusan database (ADR-0002): proyek HANYA mendukung MySQL resmi 8.0.16+.
+ * Validasi database memakai App\Support\Environment\DatabaseServerValidator:
+ *  - DB_CONNECTION wajib ada dan bernilai persis 'mysql' (tanpa nilai default),
+ *  - produk server harus terbukti MySQL resmi dari VERSION() + @@version_comment,
+ *  - MariaDB, Percona, dan produk/fork lain ditolak eksplisit,
+ *  - versi minimum 8.0.16,
+ *  - database aktif harus sama dengan DB_DATABASE.
+ * Keluaran tidak pernah memuat password atau nilai rahasia.
  */
 
 declare(strict_types=1);
+
+use App\Support\Environment\DatabaseServerValidator;
+
+// Kelas validator yang sama diuji PHPUnit: apps/api/tests/Unit/DatabaseServerValidatorTest.php
+require dirname(__DIR__).'/apps/api/app/Support/Environment/DatabaseServerValidator.php';
 
 $rows = [];
 
@@ -119,65 +129,73 @@ if (is_file($envFile)) {
         $dotenv[trim($key)] = trim($value, " \t\"'");
     }
 }
-$get = static function (string $key, string $default) use ($dotenv): string {
+$getOptional = static function (string $key) use ($dotenv): ?string {
     $env = getenv($key);
 
-    return $env !== false ? (string) $env : ($dotenv[$key] ?? $default);
+    return $env !== false ? (string) $env : ($dotenv[$key] ?? null);
 };
 
-$dbHost = $get('DB_HOST', '127.0.0.1');
-$dbPort = $get('DB_PORT', '3306');
-$dbUser = $get('DB_USERNAME', 'root');
-$dbPass = $get('DB_PASSWORD', '');
-$dbName = $get('DB_DATABASE', '');
+// 8a. DB_CONNECTION wajib ada dan bernilai persis 'mysql' (tanpa default).
+$connectionResult = DatabaseServerValidator::validateConnectionName($getOptional('DB_CONNECTION'));
+$add('DB_CONNECTION = mysql', $connectionResult['ok'], $connectionResult['message']);
 
-$engineCheck = 'Database engine: MySQL (bukan MariaDB)';
+$engineCheck = 'Database engine: MySQL resmi (bukan MariaDB/fork)';
 $versionCheck = 'Database MySQL >= 8.0.16';
-$databaseCheck = $dbName !== '' ? "Database '{$dbName}' dapat diakses" : 'Database terkonfigurasi dapat diakses';
+$dbHost = $getOptional('DB_HOST');
+$dbPort = $getOptional('DB_PORT');
+$dbUser = $getOptional('DB_USERNAME');
+$dbPass = $getOptional('DB_PASSWORD') ?? '';
+$dbName = $getOptional('DB_DATABASE');
+$databaseCheck = ($dbName !== null && trim($dbName) !== '') ? "Database '{$dbName}' dapat diakses" : 'Database terkonfigurasi dapat diakses';
 
-if ($dbName === '') {
-    $message = 'DB_DATABASE belum dikonfigurasi di apps/api/.env';
-    $add($engineCheck, false, $message);
-    $add($versionCheck, false, $message);
-    $add($databaseCheck, false, $message);
+if (! $connectionResult['ok']) {
+    // Jangan menyatakan database siap bila DB_CONNECTION bukan mysql.
+    $skipped = 'tidak diperiksa: DB_CONNECTION bukan mysql';
+    $add($engineCheck, false, $skipped);
+    $add($versionCheck, false, $skipped);
+    $add($databaseCheck, false, $skipped);
 } else {
-    try {
-        $pdo = new PDO(
-            "mysql:host={$dbHost};port={$dbPort};dbname={$dbName}",
-            $dbUser,
-            $dbPass,
-            [PDO::ATTR_TIMEOUT => 3, PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
-        );
+    $missing = [];
+    foreach (['DB_HOST' => $dbHost, 'DB_PORT' => $dbPort, 'DB_DATABASE' => $dbName, 'DB_USERNAME' => $dbUser] as $key => $value) {
+        if ($value === null || trim((string) $value) === '') {
+            $missing[] = $key;
+        }
+    }
 
-        $serverInfo = $pdo->query('SELECT VERSION() AS version, @@version_comment AS comment')->fetch(PDO::FETCH_ASSOC) ?: [];
-        $version = (string) ($serverInfo['version'] ?? '');
-        $comment = (string) ($serverInfo['comment'] ?? '');
-        $engineText = trim($version.' | '.$comment);
-
-        $isMariaDb = stripos($version, 'MariaDB') !== false || stripos($comment, 'MariaDB') !== false;
-        $numericVersion = preg_match('/^(\d+\.\d+\.\d+)/', $version, $versionMatch) === 1 ? $versionMatch[1] : '0.0.0';
-        $database = (string) $pdo->query('SELECT DATABASE()')->fetchColumn();
-
-        $add(
-            $engineCheck,
-            ! $isMariaDb,
-            $isMariaDb ? "MariaDB terdeteksi ({$engineText}) - TIDAK didukung (ADR-0002)" : $engineText
-        );
-        $add(
-            $versionCheck,
-            ! $isMariaDb && version_compare($numericVersion, '8.0.16', '>='),
-            $isMariaDb ? 'tidak berlaku untuk MariaDB' : $numericVersion.' (minimum 8.0.16)'
-        );
-        $add(
-            $databaseCheck,
-            $database === $dbName,
-            $database === $dbName ? "terhubung sebagai '{$dbUser}'" : "database aktif '{$database}' tidak sama dengan konfigurasi"
-        );
-    } catch (Throwable $e) {
-        $message = 'tidak dapat terhubung: '.$e->getMessage();
+    if ($missing !== []) {
+        $message = 'konfigurasi database tidak lengkap: '.implode(', ', $missing).' belum diisi di apps/api/.env';
         $add($engineCheck, false, $message);
         $add($versionCheck, false, $message);
         $add($databaseCheck, false, $message);
+    } else {
+        try {
+            $pdo = new PDO(
+                "mysql:host={$dbHost};port={$dbPort};dbname={$dbName}",
+                (string) $dbUser,
+                (string) $dbPass,
+                [PDO::ATTR_TIMEOUT => 3, PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
+            );
+
+            $serverInfo = $pdo->query('SELECT VERSION() AS version, @@version_comment AS comment')->fetch(PDO::FETCH_ASSOC) ?: [];
+            $serverVersion = (string) ($serverInfo['version'] ?? '');
+            $serverComment = (string) ($serverInfo['comment'] ?? '');
+
+            $identity = DatabaseServerValidator::validateServerIdentity($serverVersion, $serverComment);
+            $add($engineCheck, $identity['ok'], $identity['message']);
+
+            $minimum = DatabaseServerValidator::validateMinimumVersion($serverVersion, $serverComment);
+            $add($versionCheck, $minimum['ok'], $minimum['message']);
+
+            $actualDatabase = (string) $pdo->query('SELECT DATABASE()')->fetchColumn();
+            $target = DatabaseServerValidator::validateDatabaseTarget($actualDatabase, $dbName);
+            $add($databaseCheck, $target['ok'], $target['message']);
+        } catch (Throwable $e) {
+            // Pesan PDO tidak memuat password; jangan pernah menambahkan nilai rahasia ke keluaran.
+            $message = 'tidak dapat terhubung: '.$e->getMessage();
+            $add($engineCheck, false, $message);
+            $add($versionCheck, false, $message);
+            $add($databaseCheck, false, $message);
+        }
     }
 }
 
@@ -188,7 +206,7 @@ foreach ($rows as $row) {
     if (! $row['ok']) {
         $failed++;
     }
-    printf("[%s] %-46s %s\n", $status, $row['name'], $row['detail']);
+    printf("[%s] %-50s %s\n", $status, $row['name'], $row['detail']);
 }
 
 echo PHP_EOL.'Ringkasan: '.($failed === 0 ? 'semua pemeriksaan lulus.' : "{$failed} pemeriksaan gagal.").PHP_EOL;

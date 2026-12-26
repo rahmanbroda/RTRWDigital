@@ -26,12 +26,13 @@ target pengembangan dan menetapkan keputusan: **MySQL adalah satu-satunya databa
    revisi resmi. Referensi MariaDB di PRD/Database Design/README paket ZIP dicatat sebagai
    historis; keputusan operasional proyek mengikuti ADR ini.
 
-## Implementasi Penegakan (Phase 0.1)
+## Implementasi Penegakan (Phase 0.1 & 0.1.1)
 
 | Titik penegakan | Perilaku |
 |---|---|
-| `scripts/check-env.php` | Menjalankan perintah nyata (Composer, Node ≥ 20.9, npm, Git), memeriksa ekstensi/php.ini, lalu 3 pemeriksaan DB: engine **MySQL (MariaDB ditolak eksplisit)**, versi **≥ 8.0.16**, dan **database terkonfigurasi** (`DB_DATABASE`) dapat diakses (koneksi menyertakan dbname + verifikasi `SELECT DATABASE()`), bukan sekadar koneksi ke server |
-| `scripts/setup-local-db.ps1` | Membaca `VERSION()` + `@@version_comment`; **menghentikan proses** (exit 1) bila MariaDB atau versi < 8.0.16 — sebelum membuat/mengubah database atau user. Membuat `rt_rw_digital` + `rt_rw_digital_test`. Password tidak pernah ditampilkan |
+| `scripts/check-env.php` | Menjalankan perintah nyata (Composer, Node ≥ 20.9, npm, Git), memeriksa ekstensi/php.ini, lalu 4 pemeriksaan DB via `DatabaseServerValidator`: (1) `DB_CONNECTION` wajib ada & persis `mysql` (tanpa default — `sqlite`/`mariadb`/kosong/driver lain FAIL, validasi sebelum DB dinyatakan siap); (2) identitas MySQL resmi dari `VERSION()` + `@@version_comment` — MariaDB, Percona, produk/fork lain, atau identitas tak jelas ditolak; (3) versi ≥ 8.0.16; (4) host/port/database/username dipakai koneksi PDO + `SELECT DATABASE()` harus sama dengan `DB_DATABASE`. Output tidak memuat password/secret |
+| `scripts/setup-local-db.ps1` | Membaca `VERSION()` + `@@version_comment`; **menghentikan proses** (exit 1) sebelum CREATE/ALTER/GRANT bila MariaDB, Percona, produk non-MySQL (komentar resmi harus memuat `MySQL`), identitas kosong, atau versi < 8.0.16. Membuat `rt_rw_digital` + `rt_rw_digital_test`. Password tidak pernah ditampilkan |
+| `apps/api/app/Support/Environment/DatabaseServerValidator.php` | Kelas validasi murni (tanpa framework) dipakai `check-env.php`; aturannya identik dengan `setup-local-db.ps1`. Diuji regresi: `tests/Unit/DatabaseServerValidatorTest.php` (11 skenario: MySQL 8.4/8.0.16 lulus; 8.0.15, sqlite, mariadb, kosong, MariaDB, Percona, identitas tak jelas, mismatch DB gagal) + `tests/Feature/CheckEnvScriptTest.php` (2 test e2e) |
 | `apps/api/.env.example` | `DB_CONNECTION=mysql`; komentar tegas MySQL-only |
 | `apps/api/app/Http/Controllers/Api/HealthController.php` | Query versi hanya untuk driver `mysql` |
 | `apps/api/phpunit.xml` | Test memakai `DB_CONNECTION=mysql` + `DB_DATABASE=rt_rw_digital_test` (bukan sqlite) |

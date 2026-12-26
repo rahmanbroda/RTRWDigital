@@ -11,7 +11,7 @@ Dokumen ini ditulis berdasarkan kondisi nyata mesin pengembangan saat Phase 0 (2
 | PHP CLI | ≥ 8.3 + ekstensi `pdo_mysql, mbstring, xml, curl, zip, gd, fileinfo, openssl, bcmath, intl` | ✅ 8.3.35 (XAMPP, semua ekstensi ada) |
 | Composer | 2.x | ✅ 2.10.3 |
 | Node.js + npm | Node ≥ 20.9 (dipakai Next 16) | ✅ Node 26.15.0 / npm 11.21.3 |
-| **MySQL** | **8.0.16+ — satu-satunya database; MariaDB ditolak (ADR-0002)** | ✅ MySQL 8.4.13 (service `MySQL84`, port 3306); kredensial `.env` lokal terisi, `check-env` 21/21 OK |
+| **MySQL** | **8.0.16+ — satu-satunya database; MariaDB ditolak (ADR-0002)** | ✅ MySQL 8.4.13 (service `MySQL84`, port 3306); kredensial `.env` lokal terisi, `check-env` 22/22 OK |
 
 Cek otomatis dari root repo:
 
@@ -19,10 +19,13 @@ Cek otomatis dari root repo:
 php scripts/check-env.php
 ```
 
-Semua baris harus `OK` sebelum Phase 1 dimulai. Kondisi mesin ini saat ini: **21/21 OK** —
+Semua baris harus `OK` sebelum Phase 1 dimulai. Kondisi mesin ini saat ini: **22/22 OK** —
 MySQL 8.4.13, database `rt_rw_digital` terhubung, migrasi tabel framework sudah dijalankan.
-`check-env.php` menjalankan perintah sungguhan (Composer, Node ≥ 20.9, npm, Git) dan menolak
-MariaDB maupun MySQL < 8.0.16 secara eksplisit.
+`check-env.php` menjalankan perintah sungguhan (Composer, Node ≥ 20.9, npm, Git), lalu memvalidasi
+database lewat `DatabaseServerValidator`: `DB_CONNECTION` wajib persis `mysql` (tanpa default),
+identitas server harus terbukti MySQL resmi dari `VERSION()` + `@@version_comment`
+(MariaDB, Percona, produk/fork lain, atau identitas tak jelas → FAIL), versi ≥ 8.0.16, dan
+`SELECT DATABASE()` harus sama dengan `DB_DATABASE`.
 
 ## 2. Menyiapkan Database MySQL 8 (sudah terpasang: MySQL 8.4.13)
 
@@ -77,7 +80,8 @@ di Phase 1 (lihat `docs/database/MIGRATION_STRATEGY.md`).
 
 **MariaDB tidak didukung.** Keputusan pemilik produk (ADR-0002): MySQL 8.0.16+ adalah satu-satunya
 database untuk pengembangan, pengujian, dan deployment; `check-env.php` dan `setup-local-db.ps1`
-menolak MariaDB maupun MySQL < 8.0.16.
+menolak MariaDB, Percona/produk fork, identitas server yang tidak jelas, maupun MySQL < 8.0.16;
+`DB_CONNECTION` wajib bernilai persis `mysql`.
 
 ## 3. Setup Backend (Laravel — apps/api)
 

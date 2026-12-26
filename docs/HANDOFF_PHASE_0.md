@@ -2,7 +2,7 @@
 
 **Tanggal:** 26 Desember 2026
 **Branch Phase 0.1:** `phase-0.1/foundation-corrections` (belum di-merge ke `main`)
-**Basis:** Phase 0 — Project Foundation + Phase 0.1 — Foundation Corrections
+**Basis:** Phase 0 — Project Foundation + Phase 0.1 — Foundation Corrections + Phase 0.1.1 — Final Foundation Hardening & keputusan F-02
 **Status:** Environment siap; Phase 1A (migration skema) **belum dimulai — menunggu review pemilik**
 
 > Dokumen ini tidak memuat isi `.env`, password, APP_KEY, atau credential lain.
@@ -10,7 +10,7 @@
 
 ---
 
-## 1. Ringkasan Pekerjaan Phase 0 (+ Phase 0.1)
+## 1. Ringkasan Pekerjaan Phase 0 (+ Phase 0.1 & 0.1.1)
 
 **Phase 0 (Project Foundation):**
 1. Audit penuh PRD v1.5 (1.303 baris), Database Design v1.5 (551 baris), dan `schema_mysql_v1.5.sql`
@@ -36,6 +36,19 @@
 3. Sanctum SPA: `$middleware->statefulApi()` (cara Laravel 13) di `bootstrap/app.php` + 4 test baru.
 4. PHPUnit dipindah ke MySQL (`rt_rw_digital_test`) + guard test `DatabaseConfigurationTest`.
 5. ADR-0002 MySQL-only + konsistensi dokumentasi/skrip; F-04 ditetapkan aturannya.
+
+**Phase 0.1.1 (Final Foundation Hardening & Keputusan F-02 — branch yang sama):**
+1. Logika validasi database dipisah ke kelas murni `app/Support/Environment/DatabaseServerValidator.php`
+   (dipakai `scripts/check-env.php`, aturan identik dengan `scripts/setup-local-db.ps1`).
+2. `check-env.php`: **`DB_CONNECTION` wajib ada dan bernilai persis `mysql`** (tanpa default —
+   `sqlite`/`mariadb`/kosong/driver lain FAIL sebelum database dinyatakan siap); identitas server
+   dibuktikan dari `VERSION()` + `@@version_comment` (hanya MySQL resmi; MariaDB, Percona, fork,
+   atau identitas tak jelas ditolak); versi ≥ 8.0.16; `SELECT DATABASE()` harus sama dengan `DB_DATABASE`.
+3. `setup-local-db.ps1`: seluruh pemeriksaan identitas di atas dijalankan **sebelum** operasi
+   CREATE DATABASE / CREATE USER / ALTER USER / GRANT; gagal → exit 1; password tidak pernah ditampilkan.
+4. Automated regression test: 11 skenario `DatabaseServerValidatorTest` + 2 test e2e `CheckEnvScriptTest`.
+5. **F-02 diputuskan**: MVP hanya 7 role PRD; `petugas_keamanan` tidak dibuat/di-permission/dipakai
+   otorisasi; penyesuaian seed 8→7 saat seeder Phase 1A dibuat; SQL v1.5 arsip tidak diubah.
 
 ---
 
@@ -130,8 +143,11 @@ RT-RW-DIGITAL/
   `SESSION_DRIVER=database`, `CACHE_STORE=database`, `QUEUE_CONNECTION=database`,
   `FILESYSTEM_DISK=local`, `FRONTEND_URL`, `SANCTUM_STATEFUL_DOMAINS`, `MAIL_*`;
   placeholder `IDENTITY_ENCRYPTION_KEY` / `IDENTITY_HMAC_KEY` (wajib diisi sebelum modul WRG).
-- **Test** (`tests/Feature`): `HealthEndpointTest` (4), `SanctumSpaConfigurationTest` (4),
-  `DatabaseConfigurationTest` (2), `ExampleTest` (1), `tests/Unit/ExampleTest` (1).
+- **Test**: `tests/Feature` — `HealthEndpointTest` (4), `SanctumSpaConfigurationTest` (4),
+  `DatabaseConfigurationTest` (2), `CheckEnvScriptTest` (2), `ExampleTest` (1);
+  `tests/Unit` — `DatabaseServerValidatorTest` (11), `ExampleTest` (1). Total 25 test.
+- **Validator lingkungan**: `app/Support/Environment/DatabaseServerValidator.php` (aturan MySQL-only
+  untuk `check-env.php`, diuji unit test tanpa koneksi database).
 
 ## 5. Konfigurasi Frontend Next.js Static Export (`apps/web`)
 
@@ -174,7 +190,7 @@ RT-RW-DIGITAL/
 
 ## 7. Hasil Pemeriksaan Environment (`php scripts/check-env.php`)
 
-Dijalankan 26-12-2026 setelah perbaikan Phase 0.1: **21 OK, 0 FAIL, exit code 0**.
+Dijalankan 26-12-2026 setelah perbaikan Phase 0.1.1: **22 OK, 0 FAIL, exit code 0**.
 
 | Kelompok | Hasil |
 |---|---|
@@ -185,19 +201,23 @@ Dijalankan 26-12-2026 setelah perbaikan Phase 0.1: **21 OK, 0 FAIL, exit code 0*
 | Git tersedia | OK — git 2.56.1 (perintah dijalankan) |
 | Ekstensi PHP (10) | OK semua — pdo_mysql, mbstring, xml, curl, zip, gd, fileinfo, openssl, bcmath, intl |
 | php.ini | OK — memory_limit 512M; upload 40M; post 40M |
-| Database engine | OK — `8.4.13 | MySQL Community Server - GPL` (**bukan MariaDB**; MariaDB akan FAIL eksplisit) |
-| Database versi | OK — 8.4.13 (minimum 8.0.16) |
-| Database terkonfigurasi | OK — `rt_rw_digital` dapat diakses (`SELECT DATABASE()` cocok) |
+| DB_CONNECTION | OK — `DB_CONNECTION=mysql` (wajib ada & persis `mysql`, tanpa default; simulasi `DB_CONNECTION=sqlite` → 4 FAIL, exit 1) |
+| Identitas server | OK — `8.4.13 | MySQL Community Server - GPL` (MySQL resmi; MariaDB/Percona/fork/identitas tak jelas ditolak) |
+| Database versi | OK — MySQL 8.4.13 (minimum 8.0.16) |
+| Database target | OK — database target cocok dengan DB_DATABASE ('rt_rw_digital') |
 
 Catatan kejujuran: sebelum kredensial `.env` diisi, script melaporkan FAIL (bukan OK palsu);
 sempat juga ada bug deteksi versi MySQL di Phase 0 (diperbaiki), dan Phase 0.1 menghapus `true`
 hard-coded pada pemeriksaan Node/npm/Git sehingga semuanya benar-benar dieksekusi.
+Phase 0.1.1 menambahkan validasi `DB_CONNECTION` eksplisit (tanpa default) dan bukti identitas
+produk MySQL resmi — dibuktikan dengan simulasi `DB_CONNECTION=sqlite` (4 FAIL, exit 1) dan
+unit test 11 skenario validator.
 
 ## 8. Hasil Pengujian Backend
 
-| Perintah | Hasil (26-12-2026, branch Phase 0.1) |
+| Perintah | Hasil (26-12-2026, branch Phase 0.1.1) |
 |---|---|
-| `php artisan test` | **12 tes lulus, 39 assertion** — `HealthEndpointTest` (4), `SanctumSpaConfigurationTest` (4: middleware `EnsureFrontendRequestsAreStateful` terdaftar di grup `api`, `AssignRequestId` tetap ada, `/sanctum/csrf-cookie` 204 + cookie XSRF-TOKEN, request stateful dari domain frontend memulai session), `DatabaseConfigurationTest` (2: default `mysql`, DB uji `rt_rw_digital_test`), `ExampleTest` + Unit ExampleTest (2) — berjalan di MySQL `rt_rw_digital_test` |
+| `php artisan test` | **25 tes lulus, 76 assertion** — `HealthEndpointTest` (4), `SanctumSpaConfigurationTest` (4: middleware `EnsureFrontendRequestsAreStateful` terdaftar di grup `api`, `AssignRequestId` tetap ada, `/sanctum/csrf-cookie` 204 + cookie XSRF-TOKEN, request stateful dari domain frontend memulai session), `DatabaseConfigurationTest` (2: default `mysql`, DB uji `rt_rw_digital_test`), `CheckEnvScriptTest` (2 e2e: `DB_CONNECTION=sqlite` → FAIL exit 1; konfigurasi MySQL → lulus), `DatabaseServerValidatorTest` (11 skenario), `ExampleTest` + Unit `ExampleTest` (2) — berjalan di MySQL `rt_rw_digital_test` |
 | `php vendor/bin/pint --test` | lulus (tidak ada pelanggaran gaya) |
 | `php artisan route:list` | 4 route: `GET /`, `GET /api/health`, `GET /sanctum/csrf-cookie`, `GET /up` |
 | `GET /api/health` (live `artisan serve`) | HTTP 200; `Content-Type: application/json`; header `X-Request-ID` ada; `Access-Control-Allow-Origin: http://localhost:3000` + `Allow-Credentials: true` + `Expose-Headers: X-Request-ID`; body: `success: true`, `message: "Sistem sehat."`, `data.status: "ok"`, `data.components.database: {status:"ok", driver:"mysql", version:"8.4.13"}`, `storage: {status:"ok"}`, `timezone: "UTC"` |
@@ -216,7 +236,7 @@ hard-coded pada pemeriksaan Node/npm/Git sehingga semuanya benar-benar dieksekus
 
 ---
 
-## 10. Daftar File Diubah pada Phase 0.1
+## 10. Daftar File Diubah pada Phase 0.1 & 0.1.1
 
 **Kode & skrip**
 - `scripts/check-env.php` — ditulis ulang (eksekusi perintah nyata + validasi MySQL-only + verifikasi database terkonfigurasi).
@@ -242,12 +262,16 @@ hard-coded pada pemeriksaan Node/npm/Git sehingga semuanya benar-benar dieksekus
 
 **Tidak diubah:** dokumen sumber v1.5 (root & `docs/source/`), konfigurasi bawaan framework yang tidak perlu (`config/database.php`), tidak ada migration/modul bisnis baru.
 
+**Phase 0.1.1 (Final Foundation Hardening & F-02):**
+- Baru: `apps/api/app/Support/Environment/DatabaseServerValidator.php`, `apps/api/tests/Unit/DatabaseServerValidatorTest.php`, `apps/api/tests/Feature/CheckEnvScriptTest.php`.
+- Diubah: `scripts/check-env.php` (4 validasi DB via validator; `DB_CONNECTION` wajib persis `mysql` tanpa default; identitas MySQL resmi; target DB), `scripts/setup-local-db.ps1` (tolak MariaDB/Percona/non-MySQL/identitas tak jelas sebelum CREATE/ALTER/GRANT), `scripts/README.md`, `PROJECT_STATUS.md`, `docs/DATABASE_REVIEW.md` (F-02 diputuskan), `docs/database/MIGRATION_STRATEGY.md` (§2.2 aturan seeder 7 role), `docs/IMPLEMENTATION_ROADMAP.md`, `docs/DEVELOPMENT_GUIDE.md`, `docs/HANDOFF_PHASE_0.md` (dokumen ini), `docs/decisions/ADR-0002-MYSQL-ONLY.md`.
+
 ## 11. Temuan yang Masih Terbuka
 
 | ID | Ringkas | Status | Diperlukan sebelum |
 |---|---|---|---|
 | F-01 | Status `letter_requests.current_status` di SQL belum memuat `rt_rejected`, `printed`, `cancelled` (PRD: Ditolak RT, Dicetak, Dibatalkan) | ⚠️ Terbuka | Phase 3 (Surat) |
-| F-02 | Role `petugas_keamanan` ada di seed SQL, tidak ada di PRD — **jangan aktifkan / beri permission** tanpa keputusan produk | ⚠️ Terbuka (belum diputuskan) | Phase 1A (seeder roles) |
+| F-02 | Role `petugas_keamanan` — **✅ Diputuskan Phase 0.1.1:** MVP hanya 7 role PRD (`ketua_rw`, `sekretaris_rw`, `bendahara_rw`, `ketua_rt`, `sekretaris_rt`, `bendahara_rt`, `warga`); `petugas_keamanan` TIDAK dibuat di seeder MVP, tidak diberi permission, tidak dipakai otorisasi; dipertimbangkan kembali nanti setelah definisi tugas & matriks akses disetujui; penyesuaian seed 8→7 saat seeder Phase 1A dibuat — SQL v1.5 arsip tidak diubah | ✅ Selesai — aturan: `MIGRATION_STRATEGY.md` §2.2 | Diterapkan di seeder Phase 1A |
 | F-03 | Dua sumber template surat (`letter_types.template_body` vs `letter_templates`) | ⚠️ Terbuka | Phase 3 |
 | F-05 | Flag `approval_rt_required`/`approval_rw_required` vs alur wajib RT→RW | ⚠️ Terbuka | Phase 3 |
 | F-08 | `organization_positions` tanpa UNIQUE (rw, rt, position_name) | ⚠️ Rendah | Phase 1A |
@@ -260,7 +284,7 @@ Phase 0.1 **tidak** memasangnya karena menambah dev-dependency di luar lingkup; 
 
 ## 12. Pekerjaan yang Belum Dimulai
 
-- **Phase 1A:** migration skema 87 tabel v1.5 per grup + seeder role/DCC + test struktur (MySQL 8.4) — `users` scaffold diganti skema v1.5.
+- **Phase 1A:** migration skema 87 tabel v1.5 per grup + seeder **7 role MVP** (idempotent, tanpa `petugas_keamanan`, test memastikan role tidak dibuat — `MIGRATION_STRATEGY.md` §2.2) + seeder DCC rules + test struktur (MySQL 8.4) — `users` scaffold diganti skema v1.5.
 - **Phase 1B–1E:** layanan enkripsi/HMAC identitas & file privat; autentikasi/role/Policy/klaim KK (AUT-01..06); CRUD wilayah/KK/warga + impor; web installer `/install` (SYS-01..06).
 - **Phase 2–6:** iuran & kas; surat; artikel/kegiatan/ronda/aduan/landing; SOS/DCC/BNS/status sistem; pilot & UAT.
 - Fitur non-bisnis yang belum ada: service worker PWA + ikon PNG 192/512, halaman status sistem Ketua RW (SYS-08), Panduan upgrade (SYS-10).
@@ -268,7 +292,7 @@ Phase 0.1 **tidak** memasangnya karena menambah dev-dependency di luar lingkup; 
 ## 13. Perintah Menjalankan Project
 
 ```powershell
-# Cek environment (harus 21 OK / 0 FAIL)
+# Cek environment (harus 22 OK / 0 FAIL)
 php scripts/check-env.php
 
 # Backend — terminal 1 (http://localhost:8000)
@@ -292,10 +316,10 @@ Helper: `scripts/dev-api.ps1`, `scripts/dev-web.ps1`. Detail: `docs/DEVELOPMENT_
 ## 14. Rekomendasi Langkah Berikutnya
 
 1. **Review & merge** branch `phase-0.1/foundation-corrections` ke `main` setelah pemilik produk menyetujui.
-2. **Putuskan F-02** (role `petugas_keamanan`) — tanpa keputusan, seeder Phase 1A mengecualikan role tersebut.
+2. ✅ **F-02 sudah diputuskan (Phase 0.1.1)** — MVP 7 role, tanpa `petugas_keamanan`; seeder Phase 1A wajib mengikuti `MIGRATION_STRATEGY.md` §2.2.
 3. **Mulai Phase 1A** sesuai `docs/database/MIGRATION_STRATEGY.md`: grup 01 (region/population) → 02 (auth/organization, ganti `users`) → 03 (files/system, patuhi §2.1 aturan rahasia) + seeder + test struktur di MySQL 8.4 (test DB `rt_rw_digital_test`).
 4. Sebelum Phase 1B: siapkan `IDENTITY_ENCRYPTION_KEY` & `IDENTITY_HMAC_KEY` di `.env` (terpisah dari APP_KEY, tidak masuk database) — ADR lanjutan untuk kebijakan enkripsi/rotasi kunci.
-5. Jangan mengubah dokumen sumber v1.5; usulkan revisi resmi (v1.6) bila F-01/F-02/F-03/F-05 diputuskan.
+5. Jangan mengubah dokumen sumber v1.5; usulkan revisi resmi (v1.6) bila F-01/F-03/F-05 diputuskan.
 
 
 

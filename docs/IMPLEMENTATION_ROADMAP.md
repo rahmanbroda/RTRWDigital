@@ -21,7 +21,7 @@ Setiap fase harus lulus gerbang kualitasnya sebelum lanjut; jangan melompati fas
 | Deliverable | Status |
 |---|---|
 | Audit PRD, Database Design, SQL schema (`PROJECT_ANALYSIS.md`, `DATABASE_REVIEW.md`) | ✅ |
-| Pemeriksaan environment + `scripts/check-env.php` | ✅ (MySQL 8.4.13; 21/21 pemeriksaan lulus — Phase 0.1) |
+| Pemeriksaan environment + `scripts/check-env.php` | ✅ (MySQL 8.4.13; 22/22 pemeriksaan lulus — Phase 0.1.1: `DB_CONNECTION` + identitas MySQL resmi + versi + database target) |
 | Arsitektur terdokumentasi (`ARCHITECTURE.md`, `ADR-0001.md`) | ✅ |
 | Struktur monorepo (apps/api, apps/web, deploy, docs, scripts) | ✅ |
 | Laravel 13.49: MySQL `.env.example`, Sanctum, API `/api/v1`, `/api/health`, `ApiResponse`, `AssignRequestId`, CORS ketat, strict model, Pint, 6 tes lulus | ✅ |
@@ -39,7 +39,7 @@ Prasyarat: **MySQL 8.0.16+ terpasang**, `IDENTITY_ENCRYPTION_KEY` & `IDENTITY_HM
 ### 1A. Migrations & Model dasar
 - Ganti migration `users` bawaan dengan skema v1.5; sesuaikan model `User` (tanpa kolom `name`; `HasApiTokens`).
 - Migration per grup sesuai MIGRATION_STRATEGY §3: region & population, auth & organization, files/audit/notification, settings; framework tables tetap.
-- Seeder: roles (minus `petugas_keamanan` sampai F-02 diputuskan), settings awal.
+- Seeder: **7 role MVP** (F-02 diputuskan Phase 0.1.1 — `petugas_keamanan` TIDAK dibuat; seeder idempotent; tambah test memastikan role tersebut tidak ada; lihat `MIGRATION_STRATEGY.md` §2.2), settings awal (patuhi aturan rahasia §2.1).
 - Enum PHP untuk status (AccountStatus, ResidentStatus, dst.).
 - **Exit:** `php artisan migrate:fresh --seed` di MySQL 8.0.16+ bersih; jumlah/struktur tabel terverifikasi test.
 

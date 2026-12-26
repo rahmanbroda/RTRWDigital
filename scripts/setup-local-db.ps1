@@ -6,8 +6,10 @@
 #
 # Yang dilakukan script ini:
 #   1. Meminta password root MySQL 8 (input tersembunyi, tidak disimpan ke disk).
-#   2. Menolak server yang bukan MySQL (MariaDB DITOLAK) atau versi < 8.0.16
-#      SEBELUM membuat/mengubah apa pun (keputusan database: ADR-0002 MySQL-only).
+#   2. Sebelum membuat/mengubah apa pun, memeriksa identitas server:
+#      hanya MySQL resmi (VERSION() + @@version_comment) versi >= 8.0.16;
+#      MariaDB, Percona, produk/fork lain, atau identitas tak jelas DITOLAK
+#      (exit 1) — aturan sama dengan scripts/check-env.php (DatabaseServerValidator, ADR-0002).
 #   3. Membuat database `rt_rw_digital` dan `rt_rw_digital_test` (utf8mb4) bila belum ada.
 #   4. Membuat/menyetel user 'rt_rw_digital'@'localhost' dengan password acak kuat
 #      (hanya diberi akses ke database rt_rw_digital dan rt_rw_digital_test).
@@ -71,10 +73,27 @@ if ($infoParts.Count -ge 1) { $serverVersion = $infoParts[0].Trim() }
 $versionComment = ''
 if ($infoParts.Count -ge 2) { $versionComment = $infoParts[1].Trim() }
 
-$isMariaDb = ($serverVersion -match 'mariadb') -or ($versionComment -match 'mariadb')
-if ($isMariaDb) {
-    Write-Host "DITOLAK: MariaDB terdeteksi ($serverVersion $versionComment)." -ForegroundColor Red
-    Write-Host "Proyek RT/RW Digital hanya mendukung MySQL 8.0.16+ (lihat docs/decisions/ADR-0002-MYSQL-ONLY.md)."
+# Aturan identik dengan App\Support\Environment\DatabaseServerValidator (check-env.php).
+$combinedInfo = ("$serverVersion $versionComment").ToLower()
+if ($combinedInfo.Trim() -eq '') {
+    Write-Host "DITOLAK: identitas server database kosong (VERSION()/@@version_comment)." -ForegroundColor Red
+    exit 1
+}
+if ($combinedInfo -match 'mariadb') {
+    Write-Host "DITOLAK: MariaDB terdeteksi ($serverVersion | $versionComment) - TIDAK didukung (ADR-0002)." -ForegroundColor Red
+    Write-Host "Proyek RT/RW Digital hanya mendukung MySQL resmi 8.0.16+ (lihat docs/decisions/ADR-0002-MYSQL-ONLY.md)."
+    exit 1
+}
+if ($combinedInfo -match 'percona') {
+    Write-Host "DITOLAK: Percona terdeteksi ($serverVersion | $versionComment) - bukan MySQL resmi (ADR-0002)." -ForegroundColor Red
+    Write-Host "Proyek RT/RW Digital hanya mendukung MySQL resmi 8.0.16+ (lihat docs/decisions/ADR-0002-MYSQL-ONLY.md)."
+    exit 1
+}
+# Identitas MySQL harus terbukti dari @@version_comment resmi, mis. "MySQL Community Server - GPL".
+# Produk lain tidak boleh lolos hanya karena bukan MariaDB/Percona.
+if ($versionComment -cnotmatch 'MySQL') {
+    Write-Host "DITOLAK: produk database tidak dapat dipastikan sebagai MySQL resmi (@@version_comment: '$versionComment')." -ForegroundColor Red
+    Write-Host "Hanya MySQL resmi 8.0.16+ yang didukung (ADR-0002)."
     exit 1
 }
 if ($serverVersion -notmatch '^([0-9]+\.[0-9]+\.[0-9]+)') {
@@ -86,7 +105,7 @@ if ([version]$numericVersion -lt [version]'8.0.16') {
     Write-Host "DITOLAK: MySQL $numericVersion terdeteksi; minimum yang didukung adalah MySQL 8.0.16 (ADR-0002)." -ForegroundColor Red
     exit 1
 }
-Write-Host "Server database     : MySQL $numericVersion ($versionComment) - memenuhi syarat"
+Write-Host "Server database     : MySQL resmi $numericVersion ($versionComment) - memenuhi syarat"
 
 # 4. Password acak untuk user aplikasi (huruf+angka, 32 karakter)
 $chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
