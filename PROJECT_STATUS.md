@@ -7,7 +7,7 @@
 | Area | Status |
 |---|---|
 | Audit dokumen (PRD, DB Design, SQL) | ✅ selesai (`docs/PROJECT_ANALYSIS.md`, `docs/DATABASE_REVIEW.md`) |
-| Pemeriksaan environment | ✅ selesai — MySQL 8.4.13 terpasang (service `MySQL84`, port 3306); kredensial `.env` menunggu disesuaikan |
+| Pemeriksaan environment | ✅ selesai — **19/19 pemeriksaan lulus** (MySQL 8.4.13, database `rt_rw_digital` terhubung, kredensial `.env` lokal terisi) |
 | Arsitektur & keputusan | ✅ terdokumentasi (`docs/ARCHITECTURE.md`, `ADR-0001.md`) |
 | Struktur monorepo | ✅ tersedia |
 | Backend Laravel | ✅ terinisialisasi & berjalan (tanpa modul bisnis) |
@@ -31,7 +31,8 @@
 - [x] Dokumentasi pengembangan & roadmap tersedia
 - [x] Tidak ada modul bisnis yang dibuat tergesa-gesa
 - [x] MySQL 8.4.13 terpasang (service `MySQL84`, port 3306)
-- [ ] Kredensial database diisi di `apps/api/.env` (database & user dibuat manual oleh pemilik) dan `php scripts/check-env.php` 0 gagal (**aksi pemilik proyek** — lihat DEVELOPMENT_GUIDE §2)
+- [x] Kredensial database diisi di `apps/api/.env` (user lokal non-root) dan `php scripts/check-env.php` 0 gagal (19 OK)
+- [x] Migrasi tabel framework berjalan di MySQL 8.4.13 (users scaffold, cache, cache_locks, jobs, job_batches, failed_jobs, sessions, password_reset_tokens, personal_access_tokens)
 
 ## Temuan yang Perlu Keputusan Pemilik Produk
 
@@ -68,11 +69,12 @@
 
 | Pemeriksaan | Hasil |
 |---|---|
-| `php scripts/check-env.php` | 18 OK, 1 FAIL — baris database `Access denied` untuk root (kredensial `.env` belum disesuaikan) |
+| `php scripts/check-env.php` | **19 OK, 0 FAIL** — database 8.4.13, `rt_rw_digital` terhubung (sempat FAIL karena bug deteksi versi `SELECT VERSION()` MySQL tanpa kata "MySQL"; sudah diperbaiki) |
+| `php artisan migrate` (framework) | 4 migrasi lulus di MySQL 8.4.13; total 10 tabel (9 tabel framework + `users` scaffold) |
 | `php artisan route:list` | `/`, `/up`, `/api/health`, `/sanctum/csrf-cookie` |
 | `php artisan test` | **6 tes lulus, 28 assertion** (health endpoint + request id + JSON 404) |
 | `php vendor/bin/pint --test` | lulus |
-| `GET /api/health` (live `artisan serve`) | 200, JSON amplop, `X-Request-ID` header, database `error` (saat diuji: MySQL 8 belum terpasang/kredensial belum ada), storage `ok` |
+| `GET /api/health` (live `artisan serve`) | 200, JSON amplop, `X-Request-ID` header — **`status: ok`**, database `ok` (driver mysql, versi 8.4.13), storage `ok` |
 | `npm run lint` | lulus (0 error) |
 | `npm run typecheck` | lulus |
 | `npm run build` | lulus — static export 6 halaman (`/`, `/_not-found`, `/login`, `/portal`, 404) |
@@ -90,8 +92,8 @@
 
 ## Langkah Berikutnya (urutan)
 
-1. **Pemilik proyek:** sesuaikan `apps/api/.env` dengan database & user yang sudah dibuat manual (DB_DATABASE/DB_USERNAME/DB_PASSWORD) — atau jalankan `scripts/setup-local-db.ps1`.
-2. Jalankan `php scripts/check-env.php` → harus 0 gagal (baris database OK, MySQL 8.4.13). Opsional: `cd apps/api; php artisan migrate` untuk menguji koneksi (tabel framework).
-3. Putuskan F-02 (role) sebelum seeder; F-01/F-03/F-05 sebelum Phase 3.
-4. Mulai **Phase 1A**: migration skema v1.5 per grup (`docs/database/MIGRATION_STRATEGY.md`) + test struktur.
-5. Lanjut Phase 1B–1E sesuai `docs/IMPLEMENTATION_ROADMAP.md`.
+1. Putuskan **F-02** (role `petugas_keamanan`) sebelum seeder Phase 1A; **F-01/F-03/F-05** sebelum Phase 3.
+2. Mulai **Phase 1A**: migration skema v1.5 per grup (`docs/database/MIGRATION_STRATEGY.md`) + test struktur di MySQL 8.4.13.
+3. Lanjut Phase 1B–1E sesuai `docs/IMPLEMENTATION_ROADMAP.md`.
+
+> ✅ Prasyarat environment sudah terpenuhi: MySQL 8.4.13, kredensial `.env`, `check-env` 19/19 OK, migrasi tabel framework berjalan.

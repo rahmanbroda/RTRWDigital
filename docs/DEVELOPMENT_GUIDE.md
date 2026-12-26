@@ -11,7 +11,7 @@ Dokumen ini ditulis berdasarkan kondisi nyata mesin pengembangan saat Phase 0 (2
 | PHP CLI | ≥ 8.3 + ekstensi `pdo_mysql, mbstring, xml, curl, zip, gd, fileinfo, openssl, bcmath, intl` | ✅ 8.3.35 (XAMPP, semua ekstensi ada) |
 | Composer | 2.x | ✅ 2.10.3 |
 | Node.js + npm | Node ≥ 20.9 (dipakai Next 16) | ✅ Node 26.15.0 / npm 11.21.3 |
-| **MySQL** | **8.0.16+** (MariaDB 10.6+ hanya setelah uji kompatibilitas) | ✅ MySQL 8.4.13 (service `MySQL84`, port 3306) — kredensial `.env` perlu disesuaikan |
+| **MySQL** | **8.0.16+** (MariaDB 10.6+ hanya setelah uji kompatibilitas) | ✅ MySQL 8.4.13 (service `MySQL84`, port 3306); kredensial `.env` lokal terisi, `check-env` 19/19 OK |
 
 Cek otomatis dari root repo:
 
@@ -19,8 +19,8 @@ Cek otomatis dari root repo:
 php scripts/check-env.php
 ```
 
-Semua baris harus `OK` sebelum Phase 1 dimulai. Sampai kredensial database diisi di `apps/api/.env`,
-baris database akan `FAIL` dengan pesan `Access denied` (root MySQL 8.4 berpassword).
+Semua baris harus `OK` sebelum Phase 1 dimulai. Kondisi mesin ini saat ini: **19/19 OK** —
+MySQL 8.4.13, database `rt_rw_digital` terhubung, migrasi tabel framework sudah dijalankan.
 
 ## 2. Menyiapkan Database MySQL 8 (sudah terpasang: MySQL 8.4.13)
 

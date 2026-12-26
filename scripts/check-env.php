@@ -85,9 +85,13 @@ try {
         PDO::ATTR_TIMEOUT => 3,
     ]);
     $version = (string) $pdo->query('SELECT VERSION()')->fetchColumn();
-    $isMysql8 = str_contains($version, 'MySQL') && version_compare(preg_replace('/^.*?(\d+\.\d+\.\d+).*$/', '$1', $version), '8.0.16', '>=');
-    $isMariaDb106 = str_contains($version, 'MariaDB') && version_compare(preg_replace('/^.*?(\d+\.\d+\.\d+).*$/', '$1', $version), '10.6.0', '>=');
-    $detail = $version.($dbName !== '' ? " · database '{$dbName}' terhubung sebagai '{$dbUser}'" : " · koneksi '{$dbUser}'");
+    $numericVersion = (string) preg_replace('/^([0-9]+\.[0-9]+\.[0-9]+).*/', '$1', $version);
+    $isMariaDb = stripos($version, 'MariaDB') !== false;
+    // MySQL VERSION() mengembalikan "8.4.13" (tanpa kata "MySQL"), jadi deteksi
+    // dilakukan dengan menyingkirkan MariaDB lalu membandingkan versi numerik.
+    $isMysql8 = ! $isMariaDb && version_compare($numericVersion, '8.0.16', '>=');
+    $isMariaDb106 = $isMariaDb && version_compare($numericVersion, '10.6.0', '>=');
+    $detail = $version.($dbName !== '' ? " | database '{$dbName}' terhubung sebagai '{$dbUser}'" : " | koneksi '{$dbUser}'");
     $add('Database server >= MySQL 8.0.16 / MariaDB 10.6', $isMysql8 || $isMariaDb106, $detail);
 } catch (Throwable $e) {
     $add('Database server >= MySQL 8.0.16 / MariaDB 10.6', false, 'tidak dapat terhubung: '.$e->getMessage());
