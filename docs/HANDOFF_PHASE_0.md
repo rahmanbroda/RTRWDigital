@@ -2,7 +2,7 @@
 
 **Tanggal:** 26 Desember 2026
 **Branch Phase 0.1:** `phase-0.1/foundation-corrections` (belum di-merge ke `main`)
-**Basis:** Phase 0 — Project Foundation + Phase 0.1 — Foundation Corrections + Phase 0.1.1 — Final Foundation Hardening & keputusan F-02
+**Basis:** Phase 0 — Project Foundation + Phase 0.1 — Foundation Corrections + Phase 0.1.1 — Final Foundation Hardening & keputusan F-02 + Phase 0.1.2 — Strict MySQL Product Identification & Documentation Cleanup
 **Status:** Environment siap; Phase 1A (migration skema) **belum dimulai — menunggu review pemilik**
 
 > Dokumen ini tidak memuat isi `.env`, password, APP_KEY, atau credential lain.
@@ -49,6 +49,17 @@
 4. Automated regression test: 11 skenario `DatabaseServerValidatorTest` + 2 test e2e `CheckEnvScriptTest`.
 5. **F-02 diputuskan**: MVP hanya 7 role PRD; `petugas_keamanan` tidak dibuat/di-permission/dipakai
    otorisasi; penyesuaian seed 8→7 saat seeder Phase 1A dibuat; SQL v1.5 arsip tidak diubah.
+
+**Phase 0.1.2 (Strict MySQL Product Identification & Documentation Cleanup — branch yang sama):**
+1. `DatabaseServerValidator` tidak lagi memakai substring umum `MySQL`: identitas produk diperiksa
+   dengan **allowlist pola awalan resmi (case-sensitive)** — `MySQL Community Server - GPL`,
+   `MySQL Enterprise Server - Commercial`, `MySQL Cluster Community Server - GPL` (helper
+   `isOfficialMysqlProduct()`, `str_starts_with`); teks seperti `Not MySQL Compatible Database Server`
+   / `Some Product Using MySQL Protocol` / `Unknown Database Engine` ditolak.
+2. `scripts/setup-local-db.ps1` memakai allowlist yang sama (`StartsWith` ordinal, case-sensitive)
+   sebelum operasi CREATE DATABASE/CREATE USER/ALTER USER/GRANT.
+3. Test regresi ditambah 5 test → `DatabaseServerValidatorTest` 16 test; total **30 tes / 101 assertion**.
+4. Angka dokumentasi diselaraskan: environment check **22 OK / 0 FAIL** sebagai hasil terbaru.
 
 ---
 
@@ -145,7 +156,7 @@ RT-RW-DIGITAL/
   placeholder `IDENTITY_ENCRYPTION_KEY` / `IDENTITY_HMAC_KEY` (wajib diisi sebelum modul WRG).
 - **Test**: `tests/Feature` — `HealthEndpointTest` (4), `SanctumSpaConfigurationTest` (4),
   `DatabaseConfigurationTest` (2), `CheckEnvScriptTest` (2), `ExampleTest` (1);
-  `tests/Unit` — `DatabaseServerValidatorTest` (11), `ExampleTest` (1). Total 25 test.
+  `tests/Unit` — `DatabaseServerValidatorTest` (16), `ExampleTest` (1). Total 30 test.
 - **Validator lingkungan**: `app/Support/Environment/DatabaseServerValidator.php` (aturan MySQL-only
   untuk `check-env.php`, diuji unit test tanpa koneksi database).
 
@@ -202,7 +213,7 @@ Dijalankan 26-12-2026 setelah perbaikan Phase 0.1.1: **22 OK, 0 FAIL, exit code 
 | Ekstensi PHP (10) | OK semua — pdo_mysql, mbstring, xml, curl, zip, gd, fileinfo, openssl, bcmath, intl |
 | php.ini | OK — memory_limit 512M; upload 40M; post 40M |
 | DB_CONNECTION | OK — `DB_CONNECTION=mysql` (wajib ada & persis `mysql`, tanpa default; simulasi `DB_CONNECTION=sqlite` → 4 FAIL, exit 1) |
-| Identitas server | OK — `8.4.13 | MySQL Community Server - GPL` (MySQL resmi; MariaDB/Percona/fork/identitas tak jelas ditolak) |
+| Identitas server | OK — `8.4.13 | MySQL Community Server - GPL` (allowlist pola awalan resmi: Community/Enterprise/Cluster — prefix, case-sensitive; MariaDB/Percona/fork/teks "Not MySQL ..."/identitas tak jelas ditolak) |
 | Database versi | OK — MySQL 8.4.13 (minimum 8.0.16) |
 | Database target | OK — database target cocok dengan DB_DATABASE ('rt_rw_digital') |
 
@@ -211,13 +222,14 @@ sempat juga ada bug deteksi versi MySQL di Phase 0 (diperbaiki), dan Phase 0.1 m
 hard-coded pada pemeriksaan Node/npm/Git sehingga semuanya benar-benar dieksekusi.
 Phase 0.1.1 menambahkan validasi `DB_CONNECTION` eksplisit (tanpa default) dan bukti identitas
 produk MySQL resmi — dibuktikan dengan simulasi `DB_CONNECTION=sqlite` (4 FAIL, exit 1) dan
-unit test 11 skenario validator.
+unit test validator (11 skenario di Phase 0.1.1; menjadi 16 setelah Phase 0.1.2 dengan allowlist
+pola awalan resmi — `Not MySQL Compatible Database Server` dkk. ditolak).
 
 ## 8. Hasil Pengujian Backend
 
 | Perintah | Hasil (26-12-2026, branch Phase 0.1.1) |
 |---|---|
-| `php artisan test` | **25 tes lulus, 76 assertion** — `HealthEndpointTest` (4), `SanctumSpaConfigurationTest` (4: middleware `EnsureFrontendRequestsAreStateful` terdaftar di grup `api`, `AssignRequestId` tetap ada, `/sanctum/csrf-cookie` 204 + cookie XSRF-TOKEN, request stateful dari domain frontend memulai session), `DatabaseConfigurationTest` (2: default `mysql`, DB uji `rt_rw_digital_test`), `CheckEnvScriptTest` (2 e2e: `DB_CONNECTION=sqlite` → FAIL exit 1; konfigurasi MySQL → lulus), `DatabaseServerValidatorTest` (11 skenario), `ExampleTest` + Unit `ExampleTest` (2) — berjalan di MySQL `rt_rw_digital_test` |
+| `php artisan test` | **30 tes lulus, 101 assertion** — `HealthEndpointTest` (4), `SanctumSpaConfigurationTest` (4: middleware `EnsureFrontendRequestsAreStateful` terdaftar di grup `api`, `AssignRequestId` tetap ada, `/sanctum/csrf-cookie` 204 + cookie XSRF-TOKEN, request stateful dari domain frontend memulai session), `DatabaseConfigurationTest` (2: default `mysql`, DB uji `rt_rw_digital_test`), `CheckEnvScriptTest` (2 e2e: `DB_CONNECTION=sqlite` → FAIL exit 1; konfigurasi MySQL → lulus), `DatabaseServerValidatorTest` (16 skenario termasuk allowlist pola resmi MySQL — Community/Enterprise/Cluster; `Not MySQL`/`Some Product`/`Unknown` ditolak), `ExampleTest` + Unit `ExampleTest` (2) — berjalan di MySQL `rt_rw_digital_test` |
 | `php vendor/bin/pint --test` | lulus (tidak ada pelanggaran gaya) |
 | `php artisan route:list` | 4 route: `GET /`, `GET /api/health`, `GET /sanctum/csrf-cookie`, `GET /up` |
 | `GET /api/health` (live `artisan serve`) | HTTP 200; `Content-Type: application/json`; header `X-Request-ID` ada; `Access-Control-Allow-Origin: http://localhost:3000` + `Allow-Credentials: true` + `Expose-Headers: X-Request-ID`; body: `success: true`, `message: "Sistem sehat."`, `data.status: "ok"`, `data.components.database: {status:"ok", driver:"mysql", version:"8.4.13"}`, `storage: {status:"ok"}`, `timezone: "UTC"` |
@@ -265,6 +277,9 @@ unit test 11 skenario validator.
 **Phase 0.1.1 (Final Foundation Hardening & F-02):**
 - Baru: `apps/api/app/Support/Environment/DatabaseServerValidator.php`, `apps/api/tests/Unit/DatabaseServerValidatorTest.php`, `apps/api/tests/Feature/CheckEnvScriptTest.php`.
 - Diubah: `scripts/check-env.php` (4 validasi DB via validator; `DB_CONNECTION` wajib persis `mysql` tanpa default; identitas MySQL resmi; target DB), `scripts/setup-local-db.ps1` (tolak MariaDB/Percona/non-MySQL/identitas tak jelas sebelum CREATE/ALTER/GRANT), `scripts/README.md`, `PROJECT_STATUS.md`, `docs/DATABASE_REVIEW.md` (F-02 diputuskan), `docs/database/MIGRATION_STRATEGY.md` (§2.2 aturan seeder 7 role), `docs/IMPLEMENTATION_ROADMAP.md`, `docs/DEVELOPMENT_GUIDE.md`, `docs/HANDOFF_PHASE_0.md` (dokumen ini), `docs/decisions/ADR-0002-MYSQL-ONLY.md`.
+
+**Phase 0.1.2 (Strict MySQL Product Identification & Documentation Cleanup):**
+- Diubah: `apps/api/app/Support/Environment/DatabaseServerValidator.php` (allowlist pola awalan resmi `OFFICIAL_VERSION_COMMENTS` + `isOfficialMysqlProduct()`; substring `MySQL` dihapus), `apps/api/tests/Unit/DatabaseServerValidatorTest.php` (+5 test), `scripts/setup-local-db.ps1` (allowlist pola sama, `StartsWith` ordinal), `scripts/README.md`, `PROJECT_STATUS.md`, `docs/HANDOFF_PHASE_0.md`, `docs/decisions/ADR-0002-MYSQL-ONLY.md`, `docs/DEVELOPMENT_GUIDE.md`.
 
 ## 11. Temuan yang Masih Terbuka
 

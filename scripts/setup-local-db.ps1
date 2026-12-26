@@ -89,11 +89,24 @@ if ($combinedInfo -match 'percona') {
     Write-Host "Proyek RT/RW Digital hanya mendukung MySQL resmi 8.0.16+ (lihat docs/decisions/ADR-0002-MYSQL-ONLY.md)."
     exit 1
 }
-# Identitas MySQL harus terbukti dari @@version_comment resmi, mis. "MySQL Community Server - GPL".
-# Produk lain tidak boleh lolos hanya karena bukan MariaDB/Percona.
-if ($versionComment -cnotmatch 'MySQL') {
+# Allowlist komentar produk resmi MySQL (pencocokan AWALAN, case-sensitive) —
+# aturan sama dengan App\Support\Environment\DatabaseServerValidator.
+$officialVersionComments = @(
+    'MySQL Community Server - GPL',
+    'MySQL Enterprise Server - Commercial',
+    'MySQL Cluster Community Server - GPL'
+)
+$isOfficialMysql = $false
+foreach ($officialComment in $officialVersionComments) {
+    if ($versionComment.StartsWith($officialComment, [System.StringComparison]::Ordinal)) {
+        $isOfficialMysql = $true
+        break
+    }
+}
+# Teks yang sekadar memuat kata "MySQL" tidak cukup (mis. "Not MySQL Compatible Database Server").
+if (-not $isOfficialMysql) {
     Write-Host "DITOLAK: produk database tidak dapat dipastikan sebagai MySQL resmi (@@version_comment: '$versionComment')." -ForegroundColor Red
-    Write-Host "Hanya MySQL resmi 8.0.16+ yang didukung (ADR-0002)."
+    Write-Host "Hanya pola resmi MySQL (Community/Enterprise/Cluster) 8.0.16+ yang didukung (ADR-0002)."
     exit 1
 }
 if ($serverVersion -notmatch '^([0-9]+\.[0-9]+\.[0-9]+)') {

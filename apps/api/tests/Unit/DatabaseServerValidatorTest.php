@@ -99,4 +99,57 @@ class DatabaseServerValidatorTest extends TestCase
         $this->assertFalse(DatabaseServerValidator::validateDatabaseTarget('rt_rw_digital', '')['ok']);
         $this->assertFalse(DatabaseServerValidator::validateDatabaseTarget('', 'rt_rw_digital')['ok']);
     }
+
+    public function test_official_mysql_version_comments_are_accepted(): void
+    {
+        $officialComments = [
+            'MySQL Community Server - GPL',
+            'MySQL Enterprise Server - Commercial',
+            'MySQL Cluster Community Server - GPL',
+        ];
+
+        foreach ($officialComments as $comment) {
+            $identity = DatabaseServerValidator::validateServerIdentity('8.4.13', $comment);
+            $this->assertTrue($identity['ok'], "Komentar resmi harus diterima: {$comment}");
+            $this->assertTrue(DatabaseServerValidator::validateMinimumVersion('8.4.13', $comment)['ok']);
+            $this->assertTrue(DatabaseServerValidator::isOfficialMysqlProduct($comment));
+        }
+    }
+
+    public function test_official_version_comment_prefix_match_is_allowed(): void
+    {
+        $this->assertTrue(
+            DatabaseServerValidator::validateServerIdentity('8.4.13', 'MySQL Community Server - GPL (distribution build 2026)')['ok']
+        );
+    }
+
+    public function test_version_comment_merely_containing_mysql_word_is_rejected(): void
+    {
+        $fakeComments = [
+            'Not MySQL Compatible Database Server',
+            'Some Product Using MySQL Protocol',
+            'Unknown Database Engine',
+        ];
+
+        foreach ($fakeComments as $comment) {
+            $identity = DatabaseServerValidator::validateServerIdentity('8.4.13', $comment);
+            $this->assertFalse($identity['ok'], "Komentar non-resmi harus ditolak: {$comment}");
+            $this->assertFalse(DatabaseServerValidator::validateMinimumVersion('8.4.13', $comment)['ok']);
+            $this->assertFalse(DatabaseServerValidator::isOfficialMysqlProduct($comment));
+        }
+    }
+
+    public function test_official_identity_match_is_case_sensitive(): void
+    {
+        $this->assertFalse(DatabaseServerValidator::validateServerIdentity('8.4.13', 'mysql community server - gpl')['ok']);
+        $this->assertFalse(DatabaseServerValidator::validateServerIdentity('8.4.13', 'MYSQL ENTERPRISE SERVER - COMMERCIAL')['ok']);
+    }
+
+    public function test_mariadb_and_percona_version_comments_are_rejected(): void
+    {
+        $this->assertFalse(DatabaseServerValidator::validateServerIdentity('8.0.35', 'MariaDB Server')['ok']);
+        $this->assertFalse(DatabaseServerValidator::validateServerIdentity('8.0.35', 'Percona Server (GPL), Release 27')['ok']);
+        $this->assertFalse(DatabaseServerValidator::isOfficialMysqlProduct('MariaDB Server'));
+        $this->assertFalse(DatabaseServerValidator::isOfficialMysqlProduct('Percona Server (GPL), Release 27'));
+    }
 }

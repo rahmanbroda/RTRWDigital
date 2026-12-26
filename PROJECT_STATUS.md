@@ -1,13 +1,13 @@
 # PROJECT STATUS — RT/RW DIGITAL
 
-**Terakhir diperbarui:** 26 Desember 2026 · **Fase aktif:** Phase 0.1.1 (Final Foundation Hardening & keputusan F-02) selesai di branch `phase-0.1/foundation-corrections` — menunggu review pemilik sebelum Phase 1A
+**Terakhir diperbarui:** 26 Desember 2026 · **Fase aktif:** Phase 0.1.2 (Strict MySQL Product Identification & Documentation Cleanup) selesai di branch `phase-0.1/foundation-corrections` — menunggu review pemilik sebelum Phase 1A
 
 ## Ringkasan
 
 | Area | Status |
 |---|---|
 | Audit dokumen (PRD, DB Design, SQL) | ✅ selesai (`docs/PROJECT_ANALYSIS.md`, `docs/DATABASE_REVIEW.md`) |
-| Pemeriksaan environment | ✅ selesai — **22/22 pemeriksaan lulus** (Phase 0.1.1: `DB_CONNECTION` wajib persis `mysql` tanpa default; identitas MySQL resmi via `VERSION()` + `@@version_comment`; MariaDB/Percona/fork ditolak; versi ≥ 8.0.16; database `rt_rw_digital` cocok) |
+| Pemeriksaan environment | ✅ selesai — **22/22 pemeriksaan lulus** (Phase 0.1.2: `DB_CONNECTION` wajib persis `mysql` tanpa default; identitas MySQL resmi via **allowlist pola awalan** `@@version_comment` — `MySQL Community Server - GPL`, `MySQL Enterprise Server - Commercial`, `MySQL Cluster Community Server - GPL` (prefix, case-sensitive); teks yang hanya memuat kata "MySQL" seperti `Not MySQL Compatible Database Server` ditolak; MariaDB/Percona/fork ditolak; versi ≥ 8.0.16; database `rt_rw_digital` cocok) |
 | Arsitektur & keputusan | ✅ terdokumentasi (`docs/ARCHITECTURE.md`, `ADR-0001.md`, `ADR-0002-MYSQL-ONLY.md`) |
 | Struktur monorepo | ✅ tersedia |
 | Backend Laravel | ✅ terinisialisasi & berjalan (tanpa modul bisnis) |
@@ -33,7 +33,7 @@
 - [x] Dokumentasi pengembangan & roadmap tersedia
 - [x] Tidak ada modul bisnis yang dibuat tergesa-gesa
 - [x] MySQL 8.4.13 terpasang (service `MySQL84`, port 3306)
-- [x] Kredensial database diisi di `apps/api/.env` (user lokal non-root) dan `php scripts/check-env.php` 0 gagal (19 OK saat Phase 0; 21 OK setelah Phase 0.1)
+- [x] Kredensial database diisi di `apps/api/.env` (user lokal non-root) dan `php scripts/check-env.php` 0 gagal (19 OK saat Phase 0; 21 OK setelah Phase 0.1; 22 OK sejak Phase 0.1.1)
 - [x] Migrasi tabel framework berjalan di MySQL 8.4.13 (users scaffold, cache, cache_locks, jobs, job_batches, failed_jobs, sessions, password_reset_tokens, personal_access_tokens)
 
 ## Checklist Phase 0.1 — Foundation Corrections (Definition of Done)
@@ -58,10 +58,20 @@
 - [x] Database target divalidasi: host/port/nama/username/password dipakai koneksi PDO; `SELECT DATABASE()` harus sama dengan `DB_DATABASE`
 - [x] `check-env.php` dan `setup-local-db.ps1` memiliki aturan identitas yang konsisten; script setup berhenti (exit 1) sebelum CREATE/ALTER/GRANT bila pemeriksaan gagal
 - [x] Output pemeriksaan tidak pernah memuat password/APP_KEY/secret
-- [x] Automated regression test: `tests/Unit/DatabaseServerValidatorTest.php` (11 skenario) + `tests/Feature/CheckEnvScriptTest.php` (2 test e2e)
+- [x] Automated regression test: `tests/Unit/DatabaseServerValidatorTest.php` (11 skenario saat Phase 0.1.1 — menjadi 16 pada Phase 0.1.2) + `tests/Feature/CheckEnvScriptTest.php` (2 test e2e)
 - [x] **F-02 diputuskan & terdokumentasi**: MVP hanya 7 role PRD (`ketua_rw`, `sekretaris_rw`, `bendahara_rw`, `ketua_rt`, `sekretaris_rt`, `bendahara_rt`, `warga`); `petugas_keamanan` TIDAK dibuat di seeder MVP, tidak diberi permission, tidak dipakai otorisasi; dipertimbangkan kembali nanti setelah definisi tugas & matriks akses disetujui
 - [x] Penyesuaian seed 8→7 dilakukan saat seeder Phase 1A dibuat — `schema_mysql_v1.5.sql` (arsip baseline) TIDAK diubah; rencana seeder Phase 1A: 7 role, idempotent, test memastikan `petugas_keamanan` tidak dibuat (`docs/database/MIGRATION_STRATEGY.md` §2.2)
 - [x] Semua quality check dijalankan; tidak ada credential ter-commit; tidak ada migration/modul bisnis baru
+
+## Checklist Phase 0.1.2 — Strict MySQL Product Identification & Documentation Cleanup (Definition of Done)
+
+- [x] Identitas MySQL diperiksa memakai **allowlist pola awalan resmi (case-sensitive)**: `MySQL Community Server - GPL`, `MySQL Enterprise Server - Commercial`, `MySQL Cluster Community Server - GPL` — bukan lagi substring umum `MySQL` (`isOfficialMysqlProduct()`)
+- [x] Teks `Not MySQL Compatible Database Server` / `Some Product Using MySQL Protocol` / `Unknown Database Engine` ditolak
+- [x] MariaDB & Percona tetap ditolak; identitas kosong/tak jelas tetap ditolak; versi minimum 8.0.16; `DB_CONNECTION=mysql`; validasi database target tetap berlaku
+- [x] `scripts/setup-local-db.ps1` memakai allowlist pola yang sama (prefix, case-sensitive) dan tetap berhenti sebelum CREATE/ALTER/GRANT bila gagal
+- [x] Automated regression test ditambah (+5 test): 3 pola resmi diterima, prefix + suffix diizinkan, `Not MySQL`/`Some Product`/`Unknown` ditolak, case-sensitivity, MariaDB/Percona ditolak → `DatabaseServerValidatorTest` 16 test; total **30 tes / 101 assertion**
+- [x] Angka dokumentasi diselaraskan: environment check **22 OK / 0 FAIL** sebagai hasil terbaru di seluruh dokumen
+- [x] Tidak ada credential ter-commit; tidak ada migration/modul bisnis baru; engine database development tidak diubah
 
 ## Temuan yang Perlu Keputusan Pemilik Produk
 
@@ -98,11 +108,11 @@
 
 | Pemeriksaan | Hasil |
 |---|---|
-| `php scripts/check-env.php` | **22 OK, 0 FAIL** (Phase 0.1.1) — perintah nyata; DB: `DB_CONNECTION = mysql` (tanpa default), engine MySQL resmi (`8.4.13 | MySQL Community Server - GPL`), versi ≥ 8.0.16, database target cocok `rt_rw_digital` (MariaDB/Percona/fork ditolak); simulasi `DB_CONNECTION=sqlite` → 4 FAIL, exit 1 |
+| `php scripts/check-env.php` | **22 OK, 0 FAIL** (Phase 0.1.2) — perintah nyata; DB: `DB_CONNECTION = mysql` (tanpa default), engine MySQL resmi via allowlist pola `@@version_comment` (`8.4.13 | MySQL Community Server - GPL`), versi ≥ 8.0.16, database target cocok `rt_rw_digital` (MariaDB/Percona/fork/teks "Not MySQL ..." ditolak); simulasi `DB_CONNECTION=sqlite` → 4 FAIL, exit 1 |
 | `php artisan migrate` (framework) | 4 migrasi lulus di MySQL 8.4.13; total 10 tabel (9 tabel framework + `users` scaffold) |
 | `phpunit.xml` (database uji) | `DB_CONNECTION=mysql`, `DB_DATABASE=rt_rw_digital_test` — database uji terpisah (bukan sqlite); dijaga `DatabaseConfigurationTest` |
 | `php artisan route:list` | `/`, `/up`, `/api/health`, `/sanctum/csrf-cookie` |
-| `php artisan test` | **25 tes lulus, 76 assertion** (health endpoint, request id, JSON 404, Sanctum SPA middleware + CSRF cookie, konfigurasi DB MySQL-only, 11 skenario `DatabaseServerValidator`, 2 test e2e `check-env`) — berjalan di database uji MySQL `rt_rw_digital_test` |
+| `php artisan test` | **30 tes lulus, 101 assertion** (health endpoint, request id, JSON 404, Sanctum SPA middleware + CSRF cookie, konfigurasi DB MySQL-only, 16 skenario `DatabaseServerValidator` termasuk allowlist pola resmi MySQL, 2 test e2e `check-env`) — berjalan di database uji MySQL `rt_rw_digital_test` |
 | `php vendor/bin/pint --test` | lulus |
 | `GET /api/health` (live `artisan serve`) | 200, JSON amplop, `X-Request-ID` header — **`status: ok`**, database `ok` (driver mysql, versi 8.4.13), storage `ok` |
 | `GET /sanctum/csrf-cookie` (live) | 204 No Content + `Set-Cookie: XSRF-TOKEN` (terenkripsi) + cookie sesi; CORS `Access-Control-Allow-Origin` = origin frontend + `Allow-Credentials: true` |
@@ -127,5 +137,5 @@
 2. Mulai **Phase 1A**: migration skema v1.5 per grup + seeder **7 role** (idempotent; test memastikan `petugas_keamanan` tidak dibuat) + test struktur di MySQL 8.4.13.
 3. Lanjut Phase 1B–1E sesuai `docs/IMPLEMENTATION_ROADMAP.md`.
 
-> ✅ Prasyarat environment sudah terpenuhi: MySQL 8.4.13, kredensial `.env`, `check-env` 21/21 OK, migrasi tabel framework berjalan.
+> ✅ Prasyarat environment sudah terpenuhi: MySQL 8.4.13, kredensial `.env`, `check-env` 22/22 OK, migrasi tabel framework berjalan.
 > Rincian serah terima Phase 0/0.1 (struktur, konfigurasi, hasil uji, temuan terbuka, perintah): `docs/HANDOFF_PHASE_0.md`.

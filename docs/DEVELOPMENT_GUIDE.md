@@ -23,9 +23,11 @@ Semua baris harus `OK` sebelum Phase 1 dimulai. Kondisi mesin ini saat ini: **22
 MySQL 8.4.13, database `rt_rw_digital` terhubung, migrasi tabel framework sudah dijalankan.
 `check-env.php` menjalankan perintah sungguhan (Composer, Node ≥ 20.9, npm, Git), lalu memvalidasi
 database lewat `DatabaseServerValidator`: `DB_CONNECTION` wajib persis `mysql` (tanpa default),
-identitas server harus terbukti MySQL resmi dari `VERSION()` + `@@version_comment`
-(MariaDB, Percona, produk/fork lain, atau identitas tak jelas → FAIL), versi ≥ 8.0.16, dan
-`SELECT DATABASE()` harus sama dengan `DB_DATABASE`.
+identitas server harus terbukti MySQL resmi lewat **allowlist pola awalan** `@@version_comment`
+(`MySQL Community Server - GPL` / `MySQL Enterprise Server - Commercial` /
+`MySQL Cluster Community Server - GPL`, prefix case-sensitive — MariaDB, Percona, fork, teks yang
+hanya memuat kata "MySQL" seperti `Not MySQL Compatible Database Server`, atau identitas tak jelas
+→ FAIL), versi ≥ 8.0.16, dan `SELECT DATABASE()` harus sama dengan `DB_DATABASE`.
 
 ## 2. Menyiapkan Database MySQL 8 (sudah terpasang: MySQL 8.4.13)
 

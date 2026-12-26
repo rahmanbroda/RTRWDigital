@@ -25,10 +25,22 @@ final class DatabaseServerValidator
     public const MINIMUM_VERSION = '8.0.16';
 
     /**
-     * Penanda produk resmi pada @@version_comment MySQL
-     * (mis. "MySQL Community Server - GPL", "MySQL Enterprise Server - Commercial").
+     * Allowlist komentar produk resmi MySQL (@@version_comment) — pencocokan
+     * AWALAN (prefix), case-sensitive. Hanya pola resmi berikut yang diterima:
+     *  - "MySQL Community Server - GPL"
+     *  - "MySQL Enterprise Server - Commercial"
+     *  - "MySQL Cluster Community Server - GPL"
+     *
+     * Teks yang sekadar memuat kata "MySQL" TIDAK cukup sebagai bukti produk
+     * resmi (mis. "Not MySQL Compatible Database Server",
+     * "Some Product Using MySQL Protocol") — semuanya ditolak.
+     * Variasi resmi lain hanya boleh ditambahkan setelah didokumentasikan.
      */
-    private const OFFICIAL_PRODUCT_MARKER = 'MySQL';
+    private const OFFICIAL_VERSION_COMMENTS = [
+        'MySQL Community Server - GPL',
+        'MySQL Enterprise Server - Commercial',
+        'MySQL Cluster Community Server - GPL',
+    ];
 
     /**
      * @return array{ok: bool, message: string}
@@ -70,11 +82,28 @@ final class DatabaseServerValidator
             return self::fail("Percona terdeteksi ({$descriptor}) - bukan MySQL resmi, TIDAK didukung (ADR-0002).");
         }
 
-        if (! str_contains($commentText, self::OFFICIAL_PRODUCT_MARKER)) {
-            return self::fail("produk database tidak dapat dipastikan sebagai MySQL resmi ({$descriptor}) - wajib MySQL (ADR-0002).");
+        if (! self::isOfficialMysqlProduct($commentText)) {
+            return self::fail("produk database tidak dapat dipastikan sebagai MySQL resmi ({$descriptor}) - hanya pola resmi MySQL (Community/Enterprise/Cluster) yang diterima (ADR-0002).");
         }
 
         return self::ok($descriptor);
+    }
+
+    /**
+     * True bila @@version_comment diawali salah satu pola produk resmi MySQL
+     * (pencocokan awalan, case-sensitive; lihat OFFICIAL_VERSION_COMMENTS).
+     */
+    public static function isOfficialMysqlProduct(string $versionComment): bool
+    {
+        $comment = trim($versionComment);
+
+        foreach (self::OFFICIAL_VERSION_COMMENTS as $officialComment) {
+            if (str_starts_with($comment, $officialComment)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
