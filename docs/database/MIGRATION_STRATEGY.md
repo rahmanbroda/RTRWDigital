@@ -60,7 +60,8 @@ Keputusan pemilik produk atas temuan F-02 — wajib dipatuhi saat seeder dibuat 
 02 auth_organization ✅ TERIMPLEMENTASI & MERGED: roles, users (v1.5), user_roles (Phase 1A.2.1 — PR #3);
    kk_claims, organization_positions, officer_terms (Phase 1A.2.2 — PR #4). Grup 02 TUNTAS.
 03 files_system: stored_files, settings, audit_logs, notifications
-   (+ FK rws.logo_file_id, officer_terms.photo_file_id)
+   (+ FK rws.logo_file_id, resident_documents.file_id,
+      officer_terms.photo_file_id)
 04 cash_accounts_due_types: cash_accounts, cash_categories, due_types, due_type_rt_targets,
    due_type_household_targets, due_type_cash_accounts
 05 cash_transfer_entries: cash_transfers, cash_entries, cash_transfer_logs, cash_period_closings,
