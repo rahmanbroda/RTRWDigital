@@ -52,4 +52,9 @@ class Rw extends Model
     {
         return $this->hasMany(Resident::class);
     }
+
+    public function organizationPositions(): HasMany
+    {
+        return $this->hasMany(OrganizationPosition::class, 'rw_id');
+    }
 }
