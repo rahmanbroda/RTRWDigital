@@ -21,7 +21,7 @@ Setiap fase harus lulus gerbang kualitasnya sebelum lanjut; jangan melompati fas
 | Deliverable | Status |
 |---|---|
 | Audit PRD, Database Design, SQL schema (`PROJECT_ANALYSIS.md`, `DATABASE_REVIEW.md`) | ✅ |
-| Pemeriksaan environment + `scripts/check-env.php` | ✅ (catatan: MariaDB lokal 10.4.32 di bawah syarat) |
+| Pemeriksaan environment + `scripts/check-env.php` | ✅ (MySQL 8.4.13; 21/21 pemeriksaan lulus — Phase 0.1) |
 | Arsitektur terdokumentasi (`ARCHITECTURE.md`, `ADR-0001.md`) | ✅ |
 | Struktur monorepo (apps/api, apps/web, deploy, docs, scripts) | ✅ |
 | Laravel 13.49: MySQL `.env.example`, Sanctum, API `/api/v1`, `/api/health`, `ApiResponse`, `AssignRequestId`, CORS ketat, strict model, Pint, 6 tes lulus | ✅ |
@@ -132,7 +132,7 @@ WhatsApp Business API, payment gateway (QRIS/VA), OTP, multi-RW/SaaS, integrasi 
 
 | Risiko | Mitigasi |
 |---|---|
-| MariaDB lokal 10.4 tidak memenuhi syarat | Pasang MySQL 8.0.16+ (8.4 LTS) sebelum Phase 1; `scripts/check-env.php` |
+| Database lokal tidak memenuhi syarat | ✅ Selesai (Phase 0.1): MySQL 8.4.13 terpasang; MariaDB tidak didukung (ADR-0002); `scripts/check-env.php` menolak MariaDB dan versi < 8.0.16 |
 | Kompleksitas transaksi keuangan (alokasi, kredit, transfer tertaut) | Service layer + test skenario AC + row lock; jangan di controller |
 | FK sirkular & CHECK di migration | MIGRATION_STRATEGY §2–§3 + uji di MySQL 8 |
 | Data pribadi (NIK/KK) bocor | Enkripsi + HMAC + masking + policy; jangan log plaintext |

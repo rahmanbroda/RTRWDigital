@@ -11,7 +11,7 @@ Dokumen ini ditulis berdasarkan kondisi nyata mesin pengembangan saat Phase 0 (2
 | PHP CLI | ≥ 8.3 + ekstensi `pdo_mysql, mbstring, xml, curl, zip, gd, fileinfo, openssl, bcmath, intl` | ✅ 8.3.35 (XAMPP, semua ekstensi ada) |
 | Composer | 2.x | ✅ 2.10.3 |
 | Node.js + npm | Node ≥ 20.9 (dipakai Next 16) | ✅ Node 26.15.0 / npm 11.21.3 |
-| **MySQL** | **8.0.16+** (MariaDB 10.6+ hanya setelah uji kompatibilitas) | ✅ MySQL 8.4.13 (service `MySQL84`, port 3306); kredensial `.env` lokal terisi, `check-env` 19/19 OK |
+| **MySQL** | **8.0.16+ — satu-satunya database; MariaDB ditolak (ADR-0002)** | ✅ MySQL 8.4.13 (service `MySQL84`, port 3306); kredensial `.env` lokal terisi, `check-env` 21/21 OK |
 
 Cek otomatis dari root repo:
 
@@ -19,8 +19,10 @@ Cek otomatis dari root repo:
 php scripts/check-env.php
 ```
 
-Semua baris harus `OK` sebelum Phase 1 dimulai. Kondisi mesin ini saat ini: **19/19 OK** —
+Semua baris harus `OK` sebelum Phase 1 dimulai. Kondisi mesin ini saat ini: **21/21 OK** —
 MySQL 8.4.13, database `rt_rw_digital` terhubung, migrasi tabel framework sudah dijalankan.
+`check-env.php` menjalankan perintah sungguhan (Composer, Node ≥ 20.9, npm, Git) dan menolak
+MariaDB maupun MySQL < 8.0.16 secara eksplisit.
 
 ## 2. Menyiapkan Database MySQL 8 (sudah terpasang: MySQL 8.4.13)
 
@@ -56,22 +58,26 @@ DB_PASSWORD=password_yang_anda_buat
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-local-db.ps1
 ```
 
-Script meminta password root secara tersembunyi (tidak disimpan), membuat database `rt_rw_digital` +
-user `rt_rw_digital` dengan password acak 32 karakter, menulis ke `apps/api/.env` (file ini tidak
-di-commit), lalu menjalankan verifikasi. Idempotent — aman dijalankan ulang.
+Script meminta password root secara tersembunyi (tidak disimpan), **menghentikan proses bila server
+bukan MySQL 8.0.16+ (MariaDB ditolak — ADR-0002)** sebelum membuat/mengubah apa pun, membuat database
+`rt_rw_digital` + `rt_rw_digital_test` dan user `rt_rw_digital` dengan password acak 32 karakter
+(password tidak pernah ditampilkan), menulis ke `apps/api/.env` (file ini tidak di-commit), lalu
+menjalankan verifikasi. Idempotent — aman dijalankan ulang.
 
 ### Verifikasi
 
 ```powershell
-php scripts/check-env.php        # harus 0 gagal (baris database OK, MySQL 8.4.13)
+php scripts/check-env.php        # harus 0 gagal (MySQL 8.4.13, database rt_rw_digital)
 cd apps/api; php artisan migrate # opsional: membuat tabel framework (sessions, cache, jobs, personal_access_tokens)
+cd apps/api; php artisan test    # memakai database uji MySQL rt_rw_digital_test (ADR-0002)
 ```
 
 Catatan: migration yang ada saat ini baru tabel framework. Migration skema bisnis 87 tabel dimulai
 di Phase 1 (lihat `docs/database/MIGRATION_STRATEGY.md`).
 
-Alternatif: **MariaDB 10.6+** (bukan 10.4) **hanya jika** seluruh migration & query diuji
-kompatibilitasnya (JSON/CHECK berbeda). Untuk MVP, ikuti PRD: MySQL 8.0.16+.
+**MariaDB tidak didukung.** Keputusan pemilik produk (ADR-0002): MySQL 8.0.16+ adalah satu-satunya
+database untuk pengembangan, pengujian, dan deployment; `check-env.php` dan `setup-local-db.ps1`
+menolak MariaDB maupun MySQL < 8.0.16.
 
 ## 3. Setup Backend (Laravel — apps/api)
 
@@ -116,6 +122,10 @@ Test & format:
 php artisan test
 php vendor/bin/pint --test   # atau: php vendor/bin/pint  untuk merapikan
 ```
+
+`php artisan test` membutuhkan database uji MySQL `rt_rw_digital_test` (dibuat oleh
+`scripts/setup-local-db.ps1` atau manual) — lihat `apps/api/phpunit.xml`. Testing tidak memakai
+sqlite (ADR-0002).
 
 ## 4. Setup Frontend (Next.js — apps/web)
 
@@ -184,7 +194,7 @@ Untuk pencobaan lokal, sajikan `out/` dengan web server statis apa pun (atau kon
 | Gejala | Penyebab | Solusi |
 |---|---|---|
 | `/api/health` → `database.status = error` | Database belum ada / kredensial salah / server DB mati | Pasang MySQL 8.0.16+, buat DB & user, cocokkan `.env`, cek `php scripts/check-env.php` |
-| `check-env.php` gagal di baris Database (10.4.32-MariaDB) | MariaDB XAMPP di bawah syarat minimum | Ikuti §2 |
+| `check-env.php` → "MariaDB terdeteksi ... TIDAK didukung" | Server database bukan MySQL | Pasang MySQL 8.0.16+ (ADR-0002); MariaDB tidak didukung |
 | `SQLSTATE[HY000] [2002]` koneksi ditolak | MySQL tidak berjalan di port yang dituju | Jalankan service MySQL / sesuaikan `DB_PORT` |
 | Frontend tidak bisa menghubungi API | Backend mati / `.env.local` salah | Pastikan `php artisan serve` jalan; cek `NEXT_PUBLIC_API_BASE_URL`; restart `npm run dev` |
 | CORS/cookie gagal saat login (Phase 1+) | Host tidak konsisten (`localhost` vs `127.0.0.1`) | Gunakan `localhost:3000` dan `localhost:8000`; pastikan `SANCTUM_STATEFUL_DOMAINS` memuat keduanya |

@@ -13,7 +13,7 @@ UMKM, kegiatan, ronda, aduan, SOS, pemeriksaan konsistensi data (DCC), dan bantu
 |---|---|
 | Backend | Laravel 13 (PHP 8.3+), REST API `/api/v1`, Laravel Sanctum (cookie/session SPA) |
 | Frontend | Next.js 16 (App Router, TypeScript, **static export**), Tailwind CSS v4, shadcn/ui, Lucide |
-| Database | MySQL 8.0.16+ (InnoDB, utf8mb4) — skema 87 tabel didesain di v1.5 |
+| Database | MySQL 8.0.16+ (InnoDB, utf8mb4) — satu-satunya database; MariaDB tidak didukung (ADR-0002) |
 | Deployment | LAMP/LEMP tanpa Node.js runtime di server |
 
 ## Struktur Repositori
@@ -63,7 +63,9 @@ npm run dev
 | [docs/DATABASE_REVIEW.md](docs/DATABASE_REVIEW.md) | Audit Database Design & SQL schema + daftar temuan |
 | [docs/IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md) | Fase pengembangan, dependensi, gerbang kualitas |
 | [docs/DEVELOPMENT_GUIDE.md](docs/DEVELOPMENT_GUIDE.md) | Instalasi & menjalankan project lokal |
-| [docs/decisions/ADR-0001.md](docs/decisions/ADR-0001.md) | Keputusan arsitektur utama |
+| [docs/decisions/ADR-0001.md](docs/decisions/ADR-0001.md) | Keputusan arsitektur utama (monorepo, static export, Sanctum SPA) |
+| [docs/decisions/ADR-0002-MYSQL-ONLY.md](docs/decisions/ADR-0002-MYSQL-ONLY.md) | Keputusan database: MySQL 8.0.16+ satu-satunya, MariaDB ditolak |
+| [docs/HANDOFF_PHASE_0.md](docs/HANDOFF_PHASE_0.md) | Dokumen serah terima Phase 0 / 0.1 |
 | [docs/api/API_CONVENTIONS.md](docs/api/API_CONVENTIONS.md) | Konvensi REST API (amplop, versi, error, pagination) |
 | [docs/development/CODING_CONVENTIONS.md](docs/development/CODING_CONVENTIONS.md) | Standar koding FE & BE |
 | [docs/database/MIGRATION_STRATEGY.md](docs/database/MIGRATION_STRATEGY.md) | Rencana konversi SQL → Laravel migrations |

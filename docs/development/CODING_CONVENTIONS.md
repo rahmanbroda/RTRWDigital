@@ -53,6 +53,7 @@ Dibuat pada Phase 0; wajib diikuti pada semua fase berikutnya.
 - **Enum status** sebagai PHP enum + konstanta yang sama dengan CHECK di DB.
 - **Test wajib** untuk tiap endpoint/service: happy path, validasi, otorisasi (lintas RT),
   dan aturan unik (mis. alokasi pembayaran). Jalankan `php artisan test` sebelum commit.
+  Test memakai database MySQL uji `rt_rw_digital_test` (`phpunit.xml`, ADR-0002) — bukan sqlite.
 - **Migration**: jangan mengubah migration yang sudah dijalankan di staging/produksi; buat
   migration baru. Data seed idempotent (`firstOrCreate`/`upsert`).
 

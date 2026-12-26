@@ -28,6 +28,16 @@
 | `users` skema v1.5 (tanpa kolom `name`; `household_id` UNIQUE; dst.) | Ganti migration `users` bawaan dengan skema SQL; sesuaikan model `User` (`fillable`, relasi, casts, `HasApiTokens`) |
 | Kolasi | Default koneksi MySQL Laravel `utf8mb4` + `utf8mb4_unicode_ci` — cocok dengan SQL |
 
+## 2.1 Aturan tabel `settings` & rahasia (F-04 — ditetapkan Phase 0.1)
+
+Wajib dipatuhi saat tabel `settings` (grup 03) diimplementasikan dan dipakai modul berikutnya:
+
+1. Tabel `settings` **tidak boleh** digunakan untuk menyimpan password, token, API key, maupun kunci enkripsi (termasuk kunci enkripsi/HMAC identitas).
+2. Kolom `is_secret`, apabila dipertahankan, **hanya berfungsi sebagai metadata** penanda — bukan mekanisme penyimpanan rahasia.
+3. Semua credential dan kunci enkripsi disimpan melalui **environment/konfigurasi server** (`.env`/secret manager server), bukan database.
+4. Jangan menyimpan nilai rahasia di database dan jangan mencetaknya di log, pesan error, atau respons API.
+5. Seeder/test dilarang menuliskan nilai rahasia nyata ke `settings`; gunakan nilai contoh yang aman atau kosong.
+
 ## 3. Urutan Migration yang Direncanakan (Phase 1+)
 
 ```text

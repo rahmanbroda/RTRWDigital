@@ -25,7 +25,7 @@ Keputusan produk yang dikunci (PRD §4.1):
 | Cakupan | Satu RW + beberapa RT per instalasi |
 | Akun warga | Hybrid: klaim mandiri atau dibuat pengurus; **satu akun utama per KK** (MVP) |
 | Keuangan | Kas RW dan setiap Kas RT adalah buku kas terpisah; setoran antar-kas = transfer tertaut |
-| Database | MySQL 8.0+ (DDL membutuhkan **8.0.16+** agar CHECK aktif); MariaDB 10.6+ hanya setelah uji kompatibilitas |
+| Database | **MySQL 8.0.16+ — satu-satunya database yang didukung** (keputusan pemilik produk, ADR-0002; PRD v1.5 masih menyebut opsi MariaDB 10.6+ dan tidak diubah) |
 | Frontend | Next.js App Router + TypeScript, **static export** (tanpa Node.js runtime di server) |
 | Backend | Laravel REST API + Laravel Sanctum (cookie/session SPA) |
 | Deployment | LAMP/LEMP |
@@ -201,7 +201,7 @@ Daftar lengkap ada di PRD §7; berikut ringkasan per modul.
 | DCC-05 | Notifikasi ke pengurus RT atas temuan baru | P1 |
 | BNS-01–10 | Jenis bantuan; penandaan calon; atribut kelayakan terbatas; usulan RT→RW; verifikasi RW; catat keputusan kelurahan (nomor/tanggal/dokumen); riwayat per KK; realisasi; warga lihat status KK sendiri; histori status | P1 |
 | INV-01–03 | Aset, peminjaman, pengembalian | P2 |
-| SYS-01 | Compatibility check (PHP ≥8.3, ekstensi, MySQL/MariaDB, izin tulis, upload, memori, web server) | P0 |
+| SYS-01 | Compatibility check (PHP ≥8.3, ekstensi, **MySQL ≥ 8.0.16 — MariaDB ditolak, ADR-0002**, izin tulis, upload, memori, web server) | P0 |
 | SYS-02 | Form konfigurasi `.env` via web + uji koneksi DB & SMTP opsional | P0 |
 | SYS-03 | Pembuatan akun Ketua RW pertama | P0 |
 | SYS-04 | Pengisian profil RW awal | P0 |
@@ -322,7 +322,7 @@ dengan SYS installer dibangun setelah lapisan dasar DB/AUT tersedia.
 | Aspek | Persyaratan |
 |---|---|
 | Runtime server | PHP ≥ 8.3 + ekstensi `pdo_mysql, mbstring, xml, curl, zip, gd, fileinfo, openssl, bcmath, intl`; Apache ≥2.4 atau Nginx ≥1.18; PHP-FPM; **tanpa Node.js** di produksi |
-| Database | MySQL 8.0.16+ (untuk CHECK constraint) / MariaDB 10.6+ setelah uji kompatibilitas; InnoDB; `utf8mb4` |
+| Database | **MySQL 8.0.16+ saja** (ADR-0002 MySQL-only; MariaDB tidak dipakai); InnoDB; `utf8mb4` |
 | Frontend | Next.js App Router + TypeScript + Tailwind + shadcn/ui; **static export** (`out/`); tanpa SSR/ISR/Server Actions/Middleware; halaman dinamis via query param (mis. `/letters/detail?id=…`) |
 | Auth | Sanctum cookie/session SPA satu top-level domain; CSRF cookie; tidak menyimpan token di localStorage |
 | API | REST/JSON, versioning `/api/v1`, pagination default 25, whitelist filter/sort, format respons konsisten, request ID, rate limit endpoint sensitif, audit event |
