@@ -8,10 +8,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * Masa jabatan pengurus RW/RT (tabel `officer_terms`) — Phase 1A.2.2.
  *
- * FK ditunda: `photo_file_id` → `stored_files.id` (`fk_officer_terms_photo`,
- * ON DELETE SET NULL) ditambahkan pada Phase 1A.3. Kolom `photo_file_id`
- * sekarang hanya nilai nullable tanpa integritas referensial — relasi foto
- * belum dibuat.
+ * Phase 1A.3b: FK `photo_file_id` → `stored_files.id` (`fk_officer_terms_photo`,
+ * ON DELETE SET NULL) terpasang; relasi `photoFile()` tersedia.
  */
 class OfficerTerm extends Model
 {
@@ -47,5 +45,10 @@ class OfficerTerm extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function photoFile(): BelongsTo
+    {
+        return $this->belongsTo(StoredFile::class, 'photo_file_id');
     }
 }

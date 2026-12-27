@@ -223,24 +223,34 @@ class AuthCoreSchemaTest extends TestCase
         }
     }
 
-    public function test_stored_files_foreign_keys_still_deferred(): void
+    public function test_stored_files_foreign_keys_are_installed(): void
     {
-        $deferred = [
-            ['rws', 'logo_file_id'],
-            ['resident_documents', 'file_id'],
+        // Phase 1A.3b memasang FK menuju stored_files yang ditunda sejak Phase 1A.1.
+        $expected = [
+            'fk_rws_logo_file' => ['rws', 'logo_file_id', 'stored_files', 'id', 'SET NULL'],
+            'fk_resident_documents_file' => ['resident_documents', 'file_id', 'stored_files', 'id', 'RESTRICT'],
         ];
 
-        foreach ($deferred as [$table, $column]) {
-            $row = DB::selectOne(
-                'SELECT COUNT(*) AS c FROM information_schema.key_column_usage WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ? AND referenced_table_name IS NOT NULL',
-                [$table, $column]
-            );
+        foreach ($expected as $name => [$table, $column, $refTable, $refColumn, $deleteRule]) {
+            $row = $this->findForeignKey($name);
 
-            $this->assertSame(0, (int) $row->c, "FK {$table}.{$column} harus TETAP DITUNDA (tabel stored_files sudah tersedia sejak Phase 1A.3a; FK menuju stored_files masih ditunda ke subfase berikutnya).");
+            $this->assertNotNull($row, "Foreign key {$name} tidak ditemukan.");
+            $this->assertSame($table, (string) $row->table_name, $name);
+            $this->assertSame($column, (string) $row->column_name, $name);
+            $this->assertSame($refTable, (string) $row->referenced_table_name, $name);
+            $this->assertSame($refColumn, (string) $row->referenced_column_name, $name);
+            $this->assertSame($deleteRule, (string) $row->delete_rule, "Aturan ON DELETE {$name} harus {$deleteRule}.");
         }
 
-        // Sejak Phase 1A.3a tabel target `stored_files` sudah dibuat; FK menuju
-        // tabel tersebut tetap ditunda.
+        // Tipe & nullability kolom lama tidak diubah oleh Phase 1A.3b.
+        $logo = $this->columnsByTable('rws')['logo_file_id'];
+        $this->assertSame('bigint unsigned', strtolower((string) $logo->column_type));
+        $this->assertSame('YES', (string) $logo->is_nullable);
+
+        $file = $this->columnsByTable('resident_documents')['file_id'];
+        $this->assertSame('bigint unsigned', strtolower((string) $file->column_type));
+        $this->assertSame('NO', (string) $file->is_nullable, 'resident_documents.file_id harus tetap NOT NULL.');
+
         $this->assertTrue(Schema::hasTable('stored_files'));
     }
 

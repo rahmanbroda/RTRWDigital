@@ -2,6 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Models\Household;
+use App\Models\OfficerTerm;
+use App\Models\OrganizationPosition;
+use App\Models\Resident;
+use App\Models\ResidentDocument;
+use App\Models\Rt;
+use App\Models\Rw;
 use App\Models\StoredFile;
 use App\Models\User;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -133,6 +140,51 @@ class StoredFileModelTest extends TestCase
         $fresh = StoredFile::find($file->id);
         $this->assertNotNull($fresh, 'Record harus muncul kembali setelah restore().');
         $this->assertNull($fresh->deleted_at);
+    }
+
+    public function test_reverse_file_relations_resolve_from_stored_file(): void
+    {
+        $file = StoredFile::create($this->attributes(['storage_path' => 'private/logo-relasi.png']));
+
+        $rw = Rw::create(['code' => 'RW-3B', 'name' => 'RW 3B', 'logo_file_id' => $file->id]);
+        $rt = Rt::create(['rw_id' => $rw->id, 'rt_number' => '001']);
+        $household = Household::create(['rw_id' => $rw->id, 'rt_id' => $rt->id]);
+        $resident = Resident::create([
+            'rw_id' => $rw->id,
+            'household_id' => $household->id,
+            'full_name' => 'Warga Relasi',
+        ]);
+        $position = OrganizationPosition::create([
+            'rw_id' => $rw->id,
+            'position_name' => 'Ketua RW',
+            'scope_type' => 'rw',
+        ]);
+        $officer = OfficerTerm::create([
+            'position_id' => $position->id,
+            'display_name' => 'Budi Santoso',
+            'term_start' => '2026-01-01',
+            'photo_file_id' => $file->id,
+        ]);
+        $document = ResidentDocument::create([
+            'resident_id' => $resident->id,
+            'document_type' => 'ktp',
+            'file_id' => $file->id,
+        ]);
+
+        // belongsTo pada model pemilik kolom file (Phase 1A.3b).
+        $this->assertSame($file->id, $rw->fresh()->logoFile?->id);
+        $this->assertSame($file->id, $document->fresh()->file?->id);
+        $this->assertSame($file->id, $officer->fresh()->photoFile?->id);
+
+        // Relasi balik pada StoredFile (Phase 1A.3b).
+        $fresh = $file->fresh();
+
+        $this->assertTrue($fresh->rwLogos()->whereKey($rw->id)->exists());
+        $this->assertTrue($fresh->residentDocuments()->whereKey($document->id)->exists());
+        $this->assertTrue($fresh->officerPhotos()->whereKey($officer->id)->exists());
+        $this->assertSame(1, $fresh->rwLogos()->count());
+        $this->assertSame(1, $fresh->residentDocuments()->count());
+        $this->assertSame(1, $fresh->officerPhotos()->count());
     }
 
     /**

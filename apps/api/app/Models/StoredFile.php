@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
@@ -15,9 +16,10 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * - `sha256_hash` BINARY(32) dibiarkan byte mentah (tanpa cast).
  * - Relasi: `uploader()` → `User` via `uploaded_by`
  *   (`fk_stored_files_uploader`, ON DELETE SET NULL).
- * - Relasi terhadap `Rw`/`ResidentDocument`/`OfficerTerm` BELUM dibuat karena
- *   tiga FK terkait (`fk_rws_logo_file`, `fk_resident_documents_file`,
- *   `fk_officer_terms_photo`) masih ditunda ke subfase berikutnya (Phase 1A.3b).
+ * - Relasi balik (Phase 1A.3b) mengikuti tiga FK menuju tabel ini:
+ *   `rwLogos()` (`fk_rws_logo_file`, SET NULL), `residentDocuments()`
+ *   (`fk_resident_documents_file`, RESTRICT), dan `officerPhotos()`
+ *   (`fk_officer_terms_photo`, SET NULL).
  */
 class StoredFile extends Model
 {
@@ -58,5 +60,20 @@ class StoredFile extends Model
     public function uploader(): BelongsTo
     {
         return $this->belongsTo(User::class, 'uploaded_by');
+    }
+
+    public function rwLogos(): HasMany
+    {
+        return $this->hasMany(Rw::class, 'logo_file_id');
+    }
+
+    public function residentDocuments(): HasMany
+    {
+        return $this->hasMany(ResidentDocument::class, 'file_id');
+    }
+
+    public function officerPhotos(): HasMany
+    {
+        return $this->hasMany(OfficerTerm::class, 'photo_file_id');
     }
 }

@@ -11,7 +11,7 @@ use Tests\TestCase;
 /**
  * Phase 1A.2.2 — verifikasi STRUKTUR database tabel `kk_claims`,
  * `organization_positions`, dan `officer_terms`, termasuk metadata lengkap,
- * index/unique, FK (termasuk FK yang ditunda), dan CHECK constraint.
+ * index/unique, FK (termasuk FK file Phase 1A.3b), dan CHECK constraint.
  * Berjalan di MySQL (rt_rw_digital_test) lewat RefreshDatabase + preflight
  * safety guard.
  */
@@ -246,6 +246,8 @@ class ClaimsOrganizationSchemaTest extends TestCase
             'fk_positions_rt' => ['organization_positions', 'rt_id', 'rts', 'id', 'RESTRICT'],
             'fk_officer_terms_position' => ['officer_terms', 'position_id', 'organization_positions', 'id', 'RESTRICT'],
             'fk_officer_terms_user' => ['officer_terms', 'user_id', 'users', 'id', 'SET NULL'],
+            // Phase 1A.3b — FK menuju stored_files.
+            'fk_officer_terms_photo' => ['officer_terms', 'photo_file_id', 'stored_files', 'id', 'SET NULL'],
         ];
 
         foreach ($expected as $name => [$table, $column, $refTable, $refColumn, $deleteRule]) {
@@ -260,19 +262,31 @@ class ClaimsOrganizationSchemaTest extends TestCase
         }
     }
 
-    public function test_officer_terms_photo_foreign_key_is_still_deferred(): void
+    public function test_officer_terms_photo_foreign_key_is_installed(): void
     {
+        // Phase 1A.3b memasang fk_officer_terms_photo yang ditunda sejak Phase 1A.2.2.
         $row = DB::selectOne(
             'SELECT COUNT(*) AS c FROM information_schema.key_column_usage WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ? AND referenced_table_name IS NOT NULL',
             ['officer_terms', 'photo_file_id']
         );
 
-        $this->assertSame(0, (int) $row->c, 'FK officer_terms.photo_file_id harus TETAP DITUNDA (tabel stored_files sudah tersedia sejak Phase 1A.3a; FK menuju stored_files masih ditunda ke subfase berikutnya).');
-        $this->assertNull($this->findForeignKey('fk_officer_terms_photo'), 'Constraint fk_officer_terms_photo harus tetap belum terpasang selama FK menuju stored_files masih ditunda.');
+        $this->assertSame(1, (int) $row->c, 'FK officer_terms.photo_file_id harus terpasang sejak Phase 1A.3b.');
 
-        // Kolom tetap ada dan nullable (hanya integritas referensial yang ditunda).
+        $foreignKey = $this->findForeignKey('fk_officer_terms_photo');
+
+        $this->assertNotNull($foreignKey, 'Foreign key fk_officer_terms_photo tidak ditemukan.');
+        $this->assertSame('officer_terms', (string) $foreignKey->table_name);
+        $this->assertSame('photo_file_id', (string) $foreignKey->column_name);
+        $this->assertSame('stored_files', (string) $foreignKey->referenced_table_name);
+        $this->assertSame('id', (string) $foreignKey->referenced_column_name);
+        $this->assertSame('SET NULL', (string) $foreignKey->delete_rule, 'Aturan ON DELETE fk_officer_terms_photo harus SET NULL.');
+
+        // Kolom tetap ada, nullable, dan tipenya tidak diubah oleh Phase 1A.3b.
         $this->assertTrue(Schema::hasColumn('officer_terms', 'photo_file_id'));
-        $this->assertSame('YES', (string) $this->columnsByTable('officer_terms')['photo_file_id']->is_nullable);
+
+        $photo = $this->columnsByTable('officer_terms')['photo_file_id'];
+        $this->assertSame('bigint unsigned', strtolower((string) $photo->column_type));
+        $this->assertSame('YES', (string) $photo->is_nullable);
     }
 
     public function test_check_constraints_exist_and_target_expected_columns(): void

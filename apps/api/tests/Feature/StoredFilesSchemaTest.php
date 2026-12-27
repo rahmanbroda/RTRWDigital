@@ -9,10 +9,11 @@ use Tests\Support\InspectsMySqlSchema;
 use Tests\TestCase;
 
 /**
- * Phase 1A.3a — verifikasi STRUKTUR database tabel `stored_files`: kolom &
+ * Phase 1A.3a/1A.3b — verifikasi STRUKTUR database tabel `stored_files`: kolom &
  * metadata lengkap (tipe, nullability, default), primary key, unique, index,
- * FK internal `uploaded_by`, CHECK classification, serta penegasan bahwa tiga
- * FK file yang ditunda tetap belum dipasang. Berjalan di MySQL
+ * FK internal `uploaded_by`, CHECK classification, serta tiga FK file yang
+ * dipasang pada Phase 1A.3b (`fk_rws_logo_file`, `fk_resident_documents_file`,
+ * `fk_officer_terms_photo`) beserta index pendukungnya. Berjalan di MySQL
  * (rt_rw_digital_test) lewat RefreshDatabase + preflight safety guard.
  */
 class StoredFilesSchemaTest extends TestCase
@@ -209,25 +210,35 @@ class StoredFilesSchemaTest extends TestCase
         }
     }
 
-    public function test_deferred_file_foreign_keys_remain_not_installed(): void
+    public function test_file_foreign_keys_are_installed_with_expected_rules_and_supporting_indexes(): void
     {
-        $deferred = [
-            ['rws', 'logo_file_id', 'fk_rws_logo_file'],
-            ['resident_documents', 'file_id', 'fk_resident_documents_file'],
-            ['officer_terms', 'photo_file_id', 'fk_officer_terms_photo'],
+        $expected = [
+            'fk_rws_logo_file' => ['rws', 'logo_file_id', 'stored_files', 'id', 'SET NULL'],
+            'fk_resident_documents_file' => ['resident_documents', 'file_id', 'stored_files', 'id', 'RESTRICT'],
+            'fk_officer_terms_photo' => ['officer_terms', 'photo_file_id', 'stored_files', 'id', 'SET NULL'],
         ];
 
-        foreach ($deferred as [$table, $column, $constraint]) {
-            $row = DB::selectOne(
-                'SELECT COUNT(*) AS c FROM information_schema.key_column_usage WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ? AND referenced_table_name IS NOT NULL',
-                [$table, $column]
-            );
+        foreach ($expected as $name => [$table, $column, $refTable, $refColumn, $deleteRule]) {
+            $row = $this->findForeignKey($name);
 
-            $this->assertSame(0, (int) $row->c, "FK {$table}.{$column} harus TETAP DITUNDA (subfase berikutnya setelah stored_files).");
-            $this->assertNull($this->findForeignKey($constraint), "Constraint {$constraint} belum boleh ada pada Phase 1A.3a.");
+            $this->assertNotNull($row, "Foreign key {$name} tidak ditemukan.");
+            $this->assertSame($table, (string) $row->table_name, $name);
+            $this->assertSame($column, (string) $row->column_name, $name);
+            $this->assertSame($refTable, (string) $row->referenced_table_name, $name);
+            $this->assertSame($refColumn, (string) $row->referenced_column_name, $name);
+            $this->assertSame($deleteRule, (string) $row->delete_rule, "Aturan ON DELETE {$name} harus {$deleteRule}.");
+
+            // Index pendukung wajib ada. Nama index TIDAK diasumsikan sama dengan
+            // nama constraint — MySQL 8 bebas memberi nama index pendukungnya.
+            $supportingIndexes = $this->normalizeRows(DB::select(
+                'SELECT index_name FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ? AND index_name <> ?',
+                [$table, $column, 'PRIMARY']
+            ));
+
+            $this->assertNotEmpty($supportingIndexes, "Index pendukung {$name} tidak ditemukan pada kolom {$table}.{$column}.");
         }
 
-        // Tiga kolom lama tidak diubah (tipe & nullability sesuai baseline).
+        // Tiga kolom lama tidak diubah oleh Phase 1A.3b (tipe & nullability baseline).
         $logo = $this->columnsByTable('rws')['logo_file_id'];
         $this->assertSame('bigint unsigned', strtolower((string) $logo->column_type));
         $this->assertSame('YES', (string) $logo->is_nullable);

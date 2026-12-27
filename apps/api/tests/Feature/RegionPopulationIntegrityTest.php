@@ -112,15 +112,18 @@ class RegionPopulationIntegrityTest extends TestCase
         $householdId = $this->insertHousehold($rwId, $rtId);
         $residentId = $this->insertResident($rwId, $householdId);
 
-        $this->assertInsertRejected('resident_documents', ['resident_id' => 999999, 'document_type' => 'ktp', 'file_id' => 1]);
-        $this->assertInsertRejected('resident_documents', ['resident_id' => $residentId, 'resident_event_id' => 999999, 'document_type' => 'ktp', 'file_id' => 1]);
+        // file_id kini ber-FK ke stored_files (fk_resident_documents_file, Phase 1A.3b)
+        // → setiap dokumen wajib menunjuk stored_files nyata.
+        $fileId = $this->insertStoredFile('private/dokumen-relasi.pdf', 'application/pdf');
 
-        // file_id BELUM ber-FK (stored_files ditunda ke Phase 1A.3) → nilai bebas diterima;
+        $this->assertInsertRejected('resident_documents', ['resident_id' => 999999, 'document_type' => 'ktp', 'file_id' => $fileId]);
+        $this->assertInsertRejected('resident_documents', ['resident_id' => $residentId, 'resident_event_id' => 999999, 'document_type' => 'ktp', 'file_id' => $fileId]);
+
         // uploaded_by SUDAH ber-FK ke users sejak Phase 1A.2.1 → gunakan user nyata.
         $documentId = (int) DB::table('resident_documents')->insertGetId([
             'resident_id' => $residentId,
             'document_type' => 'kk',
-            'file_id' => 777777,
+            'file_id' => $fileId,
             'uploaded_by' => $this->recorderUserId(),
         ]);
         $this->assertGreaterThan(0, $documentId);
@@ -196,8 +199,12 @@ class RegionPopulationIntegrityTest extends TestCase
         $this->assertDeleteRejected('households', $householdId);  // masih ada residents
         $this->assertDeleteRejected('residents', $residentId);    // masih ada resident_events
 
-        // Dokumen juga anak dari resident (RESTRICT).
-        DB::table('resident_documents')->insert(['resident_id' => $residentId, 'document_type' => 'ktp', 'file_id' => 1]);
+        // Dokumen juga anak dari resident (RESTRICT); file_id wajib stored_files nyata.
+        DB::table('resident_documents')->insert([
+            'resident_id' => $residentId,
+            'document_type' => 'ktp',
+            'file_id' => $this->insertStoredFile('private/dokumen-restrict.pdf', 'application/pdf'),
+        ]);
         $this->assertDeleteRejected('residents', $residentId);
     }
 
@@ -259,6 +266,18 @@ class RegionPopulationIntegrityTest extends TestCase
             'event_date' => '2026-01-10',
             'recorded_by' => $this->recorderUserId(),
         ], $overrides));
+    }
+
+    private function insertStoredFile(string $storagePath, string $mimeType = 'application/octet-stream'): int
+    {
+        return (int) DB::table('stored_files')->insertGetId([
+            'disk' => 'private',
+            'storage_path' => $storagePath,
+            'original_filename' => basename($storagePath),
+            'generated_filename' => basename($storagePath),
+            'mime_type' => $mimeType,
+            'size_bytes' => 2048,
+        ]);
     }
 
     /**

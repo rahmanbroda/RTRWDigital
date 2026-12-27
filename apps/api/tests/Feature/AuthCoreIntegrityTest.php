@@ -181,23 +181,24 @@ class AuthCoreIntegrityTest extends TestCase
             'recorded_by' => $recorder,
         ]);
 
-        // uploaded_by (nullable) wajib user nyata bila diisi.
+        // uploaded_by (nullable) wajib user nyata bila diisi; file_id wajib
+        // stored_files nyata sejak FK fk_resident_documents_file (Phase 1A.3b).
         $this->assertInsertRejected('resident_documents', [
             'resident_id' => $residentId,
             'document_type' => 'ktp',
-            'file_id' => 1,
+            'file_id' => $this->insertStoredFile('private/dokumen-uploader-yatim.pdf'),
             'uploaded_by' => 999999,
         ]);
         $this->assertGreaterThan(0, (int) DB::table('resident_documents')->insertGetId([
             'resident_id' => $residentId,
             'document_type' => 'kk',
-            'file_id' => 1,
+            'file_id' => $this->insertStoredFile('private/dokumen-tanpa-uploader.pdf'),
             'uploaded_by' => null,
         ]));
         $documentId = (int) DB::table('resident_documents')->insertGetId([
             'resident_id' => $residentId,
             'document_type' => 'akta',
-            'file_id' => 1,
+            'file_id' => $this->insertStoredFile('private/dokumen-dengan-uploader.pdf'),
             'uploaded_by' => $uploader,
         ]);
 
@@ -247,6 +248,18 @@ class AuthCoreIntegrityTest extends TestCase
             'rw_id' => $rwId,
             'household_id' => $householdId,
             'full_name' => 'Warga Uji',
+        ]);
+    }
+
+    private function insertStoredFile(string $storagePath, string $mimeType = 'application/octet-stream'): int
+    {
+        return (int) DB::table('stored_files')->insertGetId([
+            'disk' => 'private',
+            'storage_path' => $storagePath,
+            'original_filename' => basename($storagePath),
+            'generated_filename' => basename($storagePath),
+            'mime_type' => $mimeType,
+            'size_bytes' => 2048,
         ]);
     }
 

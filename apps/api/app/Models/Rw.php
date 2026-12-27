@@ -3,12 +3,14 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * Profil RW (tabel `rws`) — Phase 1A.1.
  *
- * FK ditunda: `logo_file_id` → `stored_files.id` (Phase 1A.3) — relasi file belum dibuat.
+ * Phase 1A.3b: FK `fk_rws_logo_file` (`logo_file_id` → `stored_files.id`,
+ * ON DELETE SET NULL) terpasang; relasi `logoFile()` tersedia.
  */
 class Rw extends Model
 {
@@ -56,5 +58,10 @@ class Rw extends Model
     public function organizationPositions(): HasMany
     {
         return $this->hasMany(OrganizationPosition::class, 'rw_id');
+    }
+
+    public function logoFile(): BelongsTo
+    {
+        return $this->belongsTo(StoredFile::class, 'logo_file_id');
     }
 }
