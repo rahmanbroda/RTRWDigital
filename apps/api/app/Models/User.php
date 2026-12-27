@@ -105,4 +105,9 @@ class User extends Authenticatable
     {
         return $this->hasMany(OfficerTerm::class, 'user_id');
     }
+
+    public function storedFiles(): HasMany
+    {
+        return $this->hasMany(StoredFile::class, 'uploaded_by');
+    }
 }

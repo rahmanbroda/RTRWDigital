@@ -263,11 +263,12 @@ class RegionPopulationSchemaTest extends TestCase
                 [$table, $column]
             );
 
-            $this->assertSame(0, (int) $row->c, "FK {$table}.{$column} harus TETAP DITUNDA (stored_files belum ada, Phase 1A.3).");
+            $this->assertSame(0, (int) $row->c, "FK {$table}.{$column} harus TETAP DITUNDA (tabel stored_files sudah tersedia sejak Phase 1A.3a; FK menuju stored_files masih ditunda ke subfase berikutnya).");
         }
 
-        // Tabel target fase berikutnya memang belum dibuat.
-        $this->assertFalse(Schema::hasTable('stored_files'));
+        // Sejak Phase 1A.3a tabel target `stored_files` sudah dibuat (FK internal
+        // uploaded_by → users terpasang), tetapi FK menuju stored_files tetap ditunda.
+        $this->assertTrue(Schema::hasTable('stored_files'));
     }
 
     public function test_check_constraints_exist_and_target_expected_columns(): void

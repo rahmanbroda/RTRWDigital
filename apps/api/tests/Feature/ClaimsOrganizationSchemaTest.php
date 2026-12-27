@@ -35,8 +35,8 @@ class ClaimsOrganizationSchemaTest extends TestCase
             $this->assertTrue(Schema::hasTable($table), "Tabel {$table} harus tersedia.");
         }
 
-        // Tabel di luar ruang lingkup fase ini tidak boleh ikut dibuat.
-        $this->assertFalse(Schema::hasTable('stored_files'));
+        // Tabel di luar ruang lingkup fase ini tidak boleh ikut dibuat
+        // (`stored_files` kini tersedia sejak Phase 1A.3a — di luar fase ini).
         $this->assertFalse(Schema::hasTable('kk_claim_histories'));
     }
 
@@ -267,8 +267,8 @@ class ClaimsOrganizationSchemaTest extends TestCase
             ['officer_terms', 'photo_file_id']
         );
 
-        $this->assertSame(0, (int) $row->c, 'FK officer_terms.photo_file_id harus TETAP DITUNDA (stored_files belum ada, Phase 1A.3).');
-        $this->assertNull($this->findForeignKey('fk_officer_terms_photo'), 'Constraint fk_officer_terms_photo belum boleh ada di Phase 1A.2.2.');
+        $this->assertSame(0, (int) $row->c, 'FK officer_terms.photo_file_id harus TETAP DITUNDA (tabel stored_files sudah tersedia sejak Phase 1A.3a; FK menuju stored_files masih ditunda ke subfase berikutnya).');
+        $this->assertNull($this->findForeignKey('fk_officer_terms_photo'), 'Constraint fk_officer_terms_photo harus tetap belum terpasang selama FK menuju stored_files masih ditunda.');
 
         // Kolom tetap ada dan nullable (hanya integritas referensial yang ditunda).
         $this->assertTrue(Schema::hasColumn('officer_terms', 'photo_file_id'));
