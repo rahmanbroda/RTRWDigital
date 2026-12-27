@@ -324,8 +324,9 @@ class ClaimsOrganizationIntegrityTest extends TestCase
         ]);
         $this->assertSame(987654, (int) DB::table('officer_terms')->where('id', $id)->value('photo_file_id'));
 
-        // Tabel stored_files tidak dibuat pada fase ini (bukan bagian 1A.2.2).
-        $this->assertFalse(Schema::hasTable('stored_files'));
+        // Sejak Phase 1A.3a tabel `stored_files` sudah tersedia, tetapi FK
+        // fk_officer_terms_photo tetap ditunda hingga subfase berikutnya.
+        $this->assertTrue(Schema::hasTable('stored_files'));
     }
 
     private function insertRw(string $code = 'RW-01'): int
