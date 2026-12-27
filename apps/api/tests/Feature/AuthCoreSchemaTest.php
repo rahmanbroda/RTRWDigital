@@ -9,10 +9,12 @@ use Tests\Support\InspectsMySqlSchema;
 use Tests\TestCase;
 
 /**
- * Phase 1A.2.1 — verifikasi STRUKTUR database tabel `roles`, `users` (v1.5),
- * dan `user_roles`, termasuk metadata lengkap, index, FK (termasuk 2 FK yang
- * diselesaikan dari Phase 1A.1), dan CHECK constraint. Berjalan di MySQL
- * (rt_rw_digital_test) lewat RefreshDatabase + preflight safety guard.
+ * Phase 1A.2.1/1A.3b — verifikasi STRUKTUR database tabel `roles`, `users`
+ * (v1.5), dan `user_roles`, termasuk metadata lengkap, index, FK (2 FK
+ * diselesaikan dari Phase 1A.1; FK file `fk_rws_logo_file` dan
+ * `fk_resident_documents_file` dari Phase 1A.3b), dan CHECK constraint.
+ * Berjalan di MySQL (rt_rw_digital_test) lewat RefreshDatabase + preflight
+ * safety guard.
  */
 class AuthCoreSchemaTest extends TestCase
 {

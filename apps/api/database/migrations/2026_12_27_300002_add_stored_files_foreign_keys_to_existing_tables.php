@@ -24,18 +24,26 @@ use Illuminate\Support\Facades\Schema;
  *
  * Soft-deleted `stored_files` (deleted_at terisi) tetap dihitung sebagai target
  * FK yang valid karena baris fisiknya masih ada.
+ *
+ * Kepemilikan index pendukung deterministik: `up()` memakai index yang sudah
+ * ada bila kolom FK menjadi kolom pertamanya (seq_in_index = 1), jika tidak
+ * membuat index dengan nama eksplisit milik migrasi ini (`idx_<tabel>_<kolom>`)
+ * — sehingga tidak ada index duplikat. `down()` hanya melepas index atas nama
+ * eksplisit milik migrasi ini; index lain pada kolom FK (single-column terpisah,
+ * komposit, atau milik migration lain) dipertahankan.
  */
 return new class extends Migration
 {
     /**
-     * Tiga hubungan FK Phase 1A.3b.
+     * Tiga hubungan FK Phase 1A.3b. `index` adalah nama index pendukung
+     * eksplisit milik migrasi ini; `delete` adalah aturan ON DELETE baseline.
      *
-     * @var list<array{table: string, column: string, constraint: string, delete: string}>
+     * @var list<array{table: string, column: string, constraint: string, index: string, delete: string}>
      */
     private const RELATIONS = [
-        ['table' => 'rws', 'column' => 'logo_file_id', 'constraint' => 'fk_rws_logo_file', 'delete' => 'SET NULL'],
-        ['table' => 'resident_documents', 'column' => 'file_id', 'constraint' => 'fk_resident_documents_file', 'delete' => 'RESTRICT'],
-        ['table' => 'officer_terms', 'column' => 'photo_file_id', 'constraint' => 'fk_officer_terms_photo', 'delete' => 'SET NULL'],
+        ['table' => 'rws', 'column' => 'logo_file_id', 'constraint' => 'fk_rws_logo_file', 'index' => 'idx_rws_logo_file_id', 'delete' => 'SET NULL'],
+        ['table' => 'resident_documents', 'column' => 'file_id', 'constraint' => 'fk_resident_documents_file', 'index' => 'idx_resident_documents_file_id', 'delete' => 'RESTRICT'],
+        ['table' => 'officer_terms', 'column' => 'photo_file_id', 'constraint' => 'fk_officer_terms_photo', 'index' => 'idx_officer_terms_photo_file_id', 'delete' => 'SET NULL'],
     ];
 
     /**
@@ -65,43 +73,41 @@ return new class extends Migration
             );
         }
 
-        Schema::table('rws', function (Blueprint $table) {
-            $table->foreign('logo_file_id', 'fk_rws_logo_file')
-                ->references('id')->on('stored_files')->nullOnDelete();
-        });
+        foreach (self::RELATIONS as $relation) {
+            $this->ensureSupportingIndex($relation);
 
-        Schema::table('resident_documents', function (Blueprint $table) {
-            $table->foreign('file_id', 'fk_resident_documents_file')
-                ->references('id')->on('stored_files')->restrictOnDelete();
-        });
+            Schema::table($relation['table'], function (Blueprint $table) use ($relation): void {
+                $foreign = $table->foreign($relation['column'], $relation['constraint'])
+                    ->references('id')->on('stored_files');
 
-        Schema::table('officer_terms', function (Blueprint $table) {
-            $table->foreign('photo_file_id', 'fk_officer_terms_photo')
-                ->references('id')->on('stored_files')->nullOnDelete();
-        });
+                if ($relation['delete'] === 'SET NULL') {
+                    $foreign->nullOnDelete();
+                } else {
+                    $foreign->restrictOnDelete();
+                }
+            });
+        }
     }
 
     /**
      * Reverse the migrations.
      *
-     * MySQL 8 membuat index pendukung pada kolom FK bila belum ada, lalu
-     * foreign key dilepas tanpa ikut menghapus index tersebut. Nama index
-     * TIDAK diasumsikan sama dengan nama constraint — nama aktual dibaca dari
-     * information_schema lalu dilepas bersama FK.
+     * Rollback deterministik dan aman kepemilikan: FK dilepas berdasarkan nama
+     * constraint, lalu HANYA index pendukung atas nama eksplisit milik migrasi
+     * ini (`idx_<tabel>_<kolom>`) yang dihapus. Index lain pada kolom FK — index
+     * single-column terpisah, index komposit, atau index milik migration lain —
+     * dipertahankan. Kompatibel dengan MySQL 8.4.
      */
     public function down(): void
     {
         foreach (self::RELATIONS as $relation) {
-            $tableName = $relation['table'];
-            $columnName = $relation['column'];
-
-            Schema::table($tableName, function (Blueprint $table) use ($relation): void {
+            Schema::table($relation['table'], function (Blueprint $table) use ($relation): void {
                 $table->dropForeign($relation['constraint']);
             });
 
-            foreach ($this->supportingIndexNames($tableName, $columnName) as $indexName) {
-                Schema::table($tableName, function (Blueprint $table) use ($indexName): void {
-                    $table->dropIndex($indexName);
+            if ($this->hasIndexNamed($relation['table'], $relation['index'])) {
+                Schema::table($relation['table'], function (Blueprint $table) use ($relation): void {
+                    $table->dropIndex($relation['index']);
                 });
             }
         }
@@ -122,20 +128,50 @@ return new class extends Migration
     }
 
     /**
-     * @return list<string>
+     * Pastikan index pendukung FK ada tanpa membuat duplikat: gunakan index
+     * yang sudah ada bila kolom FK menjadi kolom pertamanya, jika tidak buat
+     * index dengan nama eksplisit milik migrasi ini.
+     *
+     * @param  array{table: string, column: string, index: string}  $relation
      */
-    private function supportingIndexNames(string $tableName, string $columnName): array
+    private function ensureSupportingIndex(array $relation): void
+    {
+        if ($this->hasSupportingIndex($relation['table'], $relation['column'])) {
+            return;
+        }
+
+        $tableName = $relation['table'];
+        $columnName = $relation['column'];
+        $indexName = $relation['index'];
+
+        Schema::table($tableName, function (Blueprint $table) use ($columnName, $indexName): void {
+            $table->index($columnName, $indexName);
+        });
+    }
+
+    /**
+     * Apakah sudah ada index (non-PRIMARY) yang kolom pertamanya adalah kolom FK?
+     */
+    private function hasSupportingIndex(string $tableName, string $columnName): bool
     {
         $rows = DB::select(
-            'SELECT DISTINCT index_name FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ? AND index_name <> ?',
+            'SELECT index_name FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ? AND seq_in_index = 1 AND index_name <> ?',
             [$tableName, $columnName, 'PRIMARY']
         );
 
-        // MySQL 8 mengembalikan nama kolom information_schema dalam huruf besar;
-        // dinormalisasi agar akses properti konsisten.
-        return array_map(
-            static fn (object $row): string => (string) array_values(array_change_key_case((array) $row, CASE_LOWER))[0],
-            $rows
+        return $rows !== [];
+    }
+
+    /**
+     * Apakah index dengan nama tertentu ada di tabel?
+     */
+    private function hasIndexNamed(string $tableName, string $indexName): bool
+    {
+        $rows = DB::select(
+            'SELECT index_name FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?',
+            [$tableName, $indexName]
         );
+
+        return $rows !== [];
     }
 };

@@ -228,14 +228,15 @@ class StoredFilesSchemaTest extends TestCase
             $this->assertSame($refColumn, (string) $row->referenced_column_name, $name);
             $this->assertSame($deleteRule, (string) $row->delete_rule, "Aturan ON DELETE {$name} harus {$deleteRule}.");
 
-            // Index pendukung wajib ada. Nama index TIDAK diasumsikan sama dengan
-            // nama constraint — MySQL 8 bebas memberi nama index pendukungnya.
+            // Index pendukung wajib ada dengan kolom FK sebagai kolom pertamanya
+            // (seq_in_index = 1). Nama index TIDAK diasumsikan sama dengan nama
+            // constraint — MySQL 8 bebas memberi nama index pendukungnya.
             $supportingIndexes = $this->normalizeRows(DB::select(
-                'SELECT index_name FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ? AND index_name <> ?',
+                'SELECT DISTINCT index_name FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ? AND seq_in_index = 1 AND index_name <> ?',
                 [$table, $column, 'PRIMARY']
             ));
 
-            $this->assertNotEmpty($supportingIndexes, "Index pendukung {$name} tidak ditemukan pada kolom {$table}.{$column}.");
+            $this->assertNotEmpty($supportingIndexes, "Index pendukung {$name} tidak ditemukan pada kolom {$table}.{$column} (posisi pertama).");
         }
 
         // Tiga kolom lama tidak diubah oleh Phase 1A.3b (tipe & nullability baseline).

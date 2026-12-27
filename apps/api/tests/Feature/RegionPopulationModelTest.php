@@ -15,8 +15,9 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
- * Phase 1A.1 — verifikasi 7 model Eloquent dasar: nama tabel, fillable,
- * casts, hidden, dan relasi sesuai struktur database v1.5.
+ * Phase 1A.1/1A.3b — verifikasi 7 model Eloquent dasar: nama tabel, fillable,
+ * casts, hidden, dan relasi sesuai struktur database v1.5, termasuk relasi
+ * file Phase 1A.3b (Rw::logoFile dan ResidentDocument::file ke StoredFile).
  */
 class RegionPopulationModelTest extends TestCase
 {

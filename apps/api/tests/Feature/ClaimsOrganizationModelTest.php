@@ -15,9 +15,10 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
- * Phase 1A.2.2 — pengujian model KkClaim/OrganizationPosition/OfficerTerm:
+ * Phase 1A.2.2/1A.3b — pengujian model KkClaim/OrganizationPosition/OfficerTerm:
  * pemetaan tabel, fillable, casts, hidden, dan relasi belongsTo/hasMany
- * (termasuk relasi balik pada model fase sebelumnya).
+ * (termasuk relasi balik pada model fase sebelumnya; OfficerTerm::photoFile
+ * ke StoredFile dipasang Phase 1A.3b).
  */
 class ClaimsOrganizationModelTest extends TestCase
 {

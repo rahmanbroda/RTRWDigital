@@ -9,9 +9,11 @@ use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
- * Phase 1A.3a — uji integritas DATA tabel `stored_files`: default DDL, CHECK
- * classification, unique `(disk, storage_path)`, FK `uploaded_by` (menolak user
- * tidak valid; ON DELETE SET NULL), serta penyimpanan `sha256_hash` BINARY(32).
+ * Phase 1A.3a/1A.3b — uji integritas DATA tabel `stored_files`: default DDL,
+ * CHECK classification, unique `(disk, storage_path)`, FK `uploaded_by`
+ * (menolak user tidak valid; ON DELETE SET NULL), penyimpanan `sha256_hash`
+ * BINARY(32), serta perilaku tiga FK file Phase 1A.3b (id yatim ditolak;
+ * SET NULL/RESTRICT saat hard-delete; soft delete tidak memicu aksi FK).
  *
  * Berjalan di MySQL `rt_rw_digital_test`; preflight safety guard (TestCase)
  * berjalan SEBELUM RefreshDatabase sehingga tidak mungkin menyentuh database dev.

@@ -8,8 +8,10 @@ use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 /**
- * Phase 1A.1 — verifikasi STRUKTUR database 7 tabel region & population
- * terhadap schema_mysql_v1.5.sql (kolom, tipe, PK, unique, index, FK, CHECK).
+ * Phase 1A.1/1A.3b — verifikasi STRUKTUR database 7 tabel region & population
+ * terhadap schema_mysql_v1.5.sql (kolom, tipe, PK, unique, index, FK, CHECK),
+ * termasuk FK file `fk_rws_logo_file` dan `fk_resident_documents_file` yang
+ * dipasang Phase 1A.3b.
  *
  * Berjalan di MySQL (rt_rw_digital_test) melalui RefreshDatabase.
  */

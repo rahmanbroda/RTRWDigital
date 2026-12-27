@@ -18,9 +18,11 @@ use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
- * Phase 1A.3a — pengujian model StoredFile: pemetaan tabel, timestamps
+ * Phase 1A.3a/1A.3b — pengujian model StoredFile: pemetaan tabel, timestamps
  * dimatikan, fillable, casts, SoftDeletes, relasi uploader + relasi balik
- * User, serta `uploaded_at` yang diisi DEFAULT CURRENT_TIMESTAMP database.
+ * User, `uploaded_at` yang diisi DEFAULT CURRENT_TIMESTAMP database, serta
+ * relasi balik Phase 1A.3b (rwLogos, residentDocuments, officerPhotos) ke
+ * Rw/ResidentDocument/OfficerTerm.
  */
 class StoredFileModelTest extends TestCase
 {
