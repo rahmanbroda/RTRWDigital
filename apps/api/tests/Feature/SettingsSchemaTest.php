@@ -30,12 +30,15 @@ class SettingsSchemaTest extends TestCase
         $this->assertSame('rt_rw_digital_test', (string) DB::selectOne('SELECT DATABASE() AS db')->db);
     }
 
-    public function test_settings_table_exists_and_later_group_three_tables_are_not_created(): void
+    public function test_settings_and_notifications_tables_exist(): void
     {
         $this->assertTrue(Schema::hasTable('settings'), 'Tabel settings harus tersedia.');
 
-        // Phase 1A.3d sudah membuat `audit_logs`; `notifications` masih belum dibuat.
-        $this->assertFalse(Schema::hasTable('notifications'), 'Tabel notifications belum boleh dibuat pada Phase 1A.3c.');
+        // Phase 1A.3d membuat `audit_logs`; Phase 1A.3e membuat
+        // `notifications` (keputusan U-06 disetujui) — assertion "belum
+        // dibuat" diperbarui menjadi tersedia.
+        $this->assertTrue(Schema::hasTable('audit_logs'), 'Tabel audit_logs harus tersedia mulai Phase 1A.3d.');
+        $this->assertTrue(Schema::hasTable('notifications'), 'Tabel notifications harus tersedia mulai Phase 1A.3e.');
     }
 
     public function test_column_list_matches_schema_v15_exactly_and_in_order(): void
