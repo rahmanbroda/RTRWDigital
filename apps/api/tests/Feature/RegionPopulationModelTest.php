@@ -9,13 +9,15 @@ use App\Models\ResidentDocument;
 use App\Models\ResidentEvent;
 use App\Models\Rt;
 use App\Models\Rw;
+use App\Models\StoredFile;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
- * Phase 1A.1 — verifikasi 7 model Eloquent dasar: nama tabel, fillable,
- * casts, hidden, dan relasi sesuai struktur database v1.5.
+ * Phase 1A.1/1A.3b — verifikasi 7 model Eloquent dasar: nama tabel, fillable,
+ * casts, hidden, dan relasi sesuai struktur database v1.5, termasuk relasi
+ * file Phase 1A.3b (Rw::logoFile dan ResidentDocument::file ke StoredFile).
  */
 class RegionPopulationModelTest extends TestCase
 {
@@ -135,6 +137,19 @@ class RegionPopulationModelTest extends TestCase
         $this->assertTrue($rt->households()->whereKey($household->id)->exists());
         $this->assertTrue($house->households()->whereKey($household->id)->exists());
         $this->assertTrue($household->residents()->whereKey($head->id)->exists());
+
+        // Fase 1A.3b: relasi logo file pada Rw (fk_rws_logo_file → stored_files.id).
+        $logo = StoredFile::create([
+            'storage_path' => 'private/logo-rw.png',
+            'original_filename' => 'logo-rw.png',
+            'generated_filename' => 'logo-rw-abc.png',
+            'mime_type' => 'image/png',
+            'size_bytes' => 1024,
+        ]);
+
+        $rw->update(['logo_file_id' => $logo->id]);
+
+        $this->assertSame($logo->id, $rw->fresh()->logoFile?->id);
     }
 
     public function test_resident_event_and_document_relationships(): void
@@ -151,11 +166,19 @@ class RegionPopulationModelTest extends TestCase
             'recorded_by' => $recorder->id,
         ]);
 
+        $storedFile = StoredFile::create([
+            'storage_path' => 'private/dokumen-relasi.pdf',
+            'original_filename' => 'dokumen-relasi.pdf',
+            'generated_filename' => 'dokumen-relasi-abc.pdf',
+            'mime_type' => 'application/pdf',
+            'size_bytes' => 2048,
+        ]);
+
         $document = ResidentDocument::create([
             'resident_id' => $resident->id,
             'resident_event_id' => $event->id,
             'document_type' => 'ktp',
-            'file_id' => 99,
+            'file_id' => $storedFile->id,
             'document_date' => '2026-01-16',
             'uploaded_by' => $recorder->id,
         ]);
@@ -176,9 +199,9 @@ class RegionPopulationModelTest extends TestCase
         $this->assertSame($recorder->id, $event->recorder?->id);
         $this->assertSame($recorder->id, $document->uploader?->id);
 
-        // Tidak ada relasi ke model file yang belum tersedia (StoredFile dibuat Phase 1A.3).
-        $this->assertFalse(method_exists($document, 'file'));
-        $this->assertFalse(method_exists($document, 'storedFile'));
+        // Fase 1A.3b: relasi file aktif (fk_resident_documents_file → stored_files.id).
+        $this->assertTrue(method_exists($document, 'file'));
+        $this->assertSame($storedFile->id, $document->fresh()->file?->id);
     }
 
     public function test_resident_event_and_document_use_created_at_only(): void
@@ -187,6 +210,14 @@ class RegionPopulationModelTest extends TestCase
         $this->assertNull(ResidentDocument::UPDATED_AT);
 
         [, , , $resident] = $this->makeBase();
+
+        $storedFile = StoredFile::create([
+            'storage_path' => 'private/dokumen-created-at.pdf',
+            'original_filename' => 'dokumen-created-at.pdf',
+            'generated_filename' => 'dokumen-created-at-abc.pdf',
+            'mime_type' => 'application/pdf',
+            'size_bytes' => 2048,
+        ]);
 
         $event = ResidentEvent::create([
             'resident_id' => $resident->id,
@@ -197,7 +228,7 @@ class RegionPopulationModelTest extends TestCase
         $document = ResidentDocument::create([
             'resident_id' => $resident->id,
             'document_type' => 'kk',
-            'file_id' => 12,
+            'file_id' => $storedFile->id,
         ]);
 
         $this->assertArrayHasKey('created_at', $event->getAttributes());

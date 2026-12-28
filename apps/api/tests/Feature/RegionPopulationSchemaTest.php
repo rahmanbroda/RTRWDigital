@@ -8,8 +8,10 @@ use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 /**
- * Phase 1A.1 — verifikasi STRUKTUR database 7 tabel region & population
- * terhadap schema_mysql_v1.5.sql (kolom, tipe, PK, unique, index, FK, CHECK).
+ * Phase 1A.1/1A.3b — verifikasi STRUKTUR database 7 tabel region & population
+ * terhadap schema_mysql_v1.5.sql (kolom, tipe, PK, unique, index, FK, CHECK),
+ * termasuk FK file `fk_rws_logo_file` dan `fk_resident_documents_file` yang
+ * dipasang Phase 1A.3b.
  *
  * Berjalan di MySQL (rt_rw_digital_test) melalui RefreshDatabase.
  */
@@ -226,6 +228,9 @@ class RegionPopulationSchemaTest extends TestCase
             'fk_resident_events_destination_rt' => ['resident_events', 'destination_rt_id', 'rts', 'id', 'RESTRICT'],
             'fk_resident_documents_resident' => ['resident_documents', 'resident_id', 'residents', 'id', 'RESTRICT'],
             'fk_resident_documents_event' => ['resident_documents', 'resident_event_id', 'resident_events', 'id', 'RESTRICT'],
+            // Phase 1A.3b — FK menuju stored_files.
+            'fk_rws_logo_file' => ['rws', 'logo_file_id', 'stored_files', 'id', 'SET NULL'],
+            'fk_resident_documents_file' => ['resident_documents', 'file_id', 'stored_files', 'id', 'RESTRICT'],
         ];
 
         foreach ($expected as $name => [$table, $column, $refTable, $refColumn, $deleteRule]) {
@@ -248,26 +253,29 @@ class RegionPopulationSchemaTest extends TestCase
         }
     }
 
-    public function test_stored_files_foreign_keys_remain_deferred(): void
+    public function test_stored_files_foreign_keys_are_installed(): void
     {
         // Phase 1A.2.1 menyelesaikan fk_resident_events_recorder & fk_resident_documents_uploader
-        // (→ users.id). Yang MASIH ditunda hanya FK menuju stored_files (Phase 1A.3).
-        $deferred = [
-            ['rws', 'logo_file_id'],
-            ['resident_documents', 'file_id'],
+        // (→ users.id); Phase 1A.3b menyelesaikan FK menuju stored_files.
+        $installed = [
+            ['rws', 'logo_file_id', 'bigint unsigned', 'YES'],
+            ['resident_documents', 'file_id', 'bigint unsigned', 'NO'],
         ];
 
-        foreach ($deferred as [$table, $column]) {
+        foreach ($installed as [$table, $column, $columnType, $nullable]) {
             $row = DB::selectOne(
                 'SELECT COUNT(*) AS c FROM information_schema.key_column_usage WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ? AND referenced_table_name IS NOT NULL',
                 [$table, $column]
             );
 
-            $this->assertSame(0, (int) $row->c, "FK {$table}.{$column} harus TETAP DITUNDA (tabel stored_files sudah tersedia sejak Phase 1A.3a; FK menuju stored_files masih ditunda ke subfase berikutnya).");
+            $this->assertSame(1, (int) $row->c, "FK {$table}.{$column} harus terpasang sejak Phase 1A.3b.");
+
+            $meta = $this->columnsByTable($table)[$column];
+            $this->assertSame($columnType, strtolower((string) $meta->column_type), "{$table}.{$column}: tipe kolom tidak boleh berubah.");
+            $this->assertSame($nullable, (string) $meta->is_nullable, "{$table}.{$column}: nullability tidak boleh berubah.");
         }
 
-        // Sejak Phase 1A.3a tabel target `stored_files` sudah dibuat (FK internal
-        // uploaded_by → users terpasang), tetapi FK menuju stored_files tetap ditunda.
+        // Tabel target FK tersedia sejak Phase 1A.3a.
         $this->assertTrue(Schema::hasTable('stored_files'));
     }
 

@@ -9,15 +9,16 @@ use App\Models\OfficerTerm;
 use App\Models\OrganizationPosition;
 use App\Models\Rt;
 use App\Models\Rw;
+use App\Models\StoredFile;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
- * Phase 1A.2.2 — pengujian model KkClaim/OrganizationPosition/OfficerTerm:
+ * Phase 1A.2.2/1A.3b — pengujian model KkClaim/OrganizationPosition/OfficerTerm:
  * pemetaan tabel, fillable, casts, hidden, dan relasi belongsTo/hasMany
- * (termasuk relasi balik pada model fase sebelumnya).
+ * (termasuk relasi balik pada model fase sebelumnya; OfficerTerm::photoFile
+ * ke StoredFile dipasang Phase 1A.3b).
  */
 class ClaimsOrganizationModelTest extends TestCase
 {
@@ -189,6 +190,14 @@ class ClaimsOrganizationModelTest extends TestCase
             'is_public' => false,
         ]);
 
+        $photo = StoredFile::create([
+            'storage_path' => 'private/foto-pengurus.png',
+            'original_filename' => 'foto-pengurus.png',
+            'generated_filename' => 'foto-pengurus-abc.png',
+            'mime_type' => 'image/png',
+            'size_bytes' => 2048,
+        ]);
+
         $term = OfficerTerm::create([
             'position_id' => $rtPosition->id,
             'user_id' => $user->id,
@@ -196,7 +205,7 @@ class ClaimsOrganizationModelTest extends TestCase
             'term_start' => '2026-01-01',
             'term_end' => '2028-12-31',
             'public_phone' => '0812000000',
-            'photo_file_id' => 99,
+            'photo_file_id' => $photo->id,
         ]);
 
         $freshTerm = $term->fresh();
@@ -204,6 +213,9 @@ class ClaimsOrganizationModelTest extends TestCase
         // belongsTo
         $this->assertSame($rtPosition->id, $freshTerm->position?->id);
         $this->assertSame($user->id, $freshTerm->user?->id);
+
+        // Fase 1A.3b: relasi foto (fk_officer_terms_photo → stored_files.id).
+        $this->assertSame($photo->id, $freshTerm->photoFile?->id);
         $this->assertSame($rw->id, $rtPosition->rw?->id);
         $this->assertSame($rt->id, $rtPosition->rt?->id);
         $this->assertNull($rwPosition->rt?->id);

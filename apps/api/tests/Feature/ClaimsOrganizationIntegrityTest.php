@@ -11,7 +11,7 @@ use Tests\TestCase;
 /**
  * Phase 1A.2.2 — uji integritas DATA tabel `kk_claims`, `organization_positions`,
  * dan `officer_terms`: perilaku FK (RESTRICT / SET NULL), unique lock, CHECK
- * constraint, serta penundaan FK `officer_terms.photo_file_id` sampai Phase 1A.3.
+ * constraint, serta FK file `officer_terms.photo_file_id` yang dipasang Phase 1A.3b.
  *
  * Berjalan di MySQL `rt_rw_digital_test`; preflight safety guard (TestCase)
  * berjalan SEBELUM RefreshDatabase sehingga tidak mungkin menyentuh database dev.
@@ -301,13 +301,13 @@ class ClaimsOrganizationIntegrityTest extends TestCase
         $this->assertNull(DB::table('officer_terms')->where('id', $termId)->value('user_id'));
     }
 
-    public function test_officer_terms_photo_file_id_is_nullable_without_foreign_key(): void
+    public function test_officer_terms_photo_file_id_requires_valid_stored_file(): void
     {
         $rwId = $this->insertRw();
         $rtId = $this->insertRt($rwId);
         $positionId = $this->insertPosition($rwId, $rtId);
 
-        // photo_file_id boleh NULL.
+        // photo_file_id nullable: pengurus tanpa foto tetap diterima.
         $this->assertGreaterThan(0, (int) DB::table('officer_terms')->insertGetId([
             'position_id' => $positionId,
             'display_name' => 'Tanpa Foto',
@@ -315,17 +315,32 @@ class ClaimsOrganizationIntegrityTest extends TestCase
             'photo_file_id' => null,
         ]));
 
-        // Nilai non-NULL diterima meski tidak ada baris stored_files (FK ditunda 1A.3).
+        // Id tanpa baris stored_files ditolak FK fk_officer_terms_photo (Phase 1A.3b).
+        $this->assertInsertRejected('officer_terms', [
+            'position_id' => $positionId,
+            'display_name' => 'Foto Yatim',
+            'term_start' => '2026-01-01',
+            'photo_file_id' => 987654,
+        ]);
+
+        // Id stored_files nyata diterima.
+        $fileId = $this->insertStoredFile('private/foto-pengurus.png', 'image/png');
+
         $id = (int) DB::table('officer_terms')->insertGetId([
             'position_id' => $positionId,
             'display_name' => 'Dengan Foto',
             'term_start' => '2026-01-01',
-            'photo_file_id' => 987654,
+            'photo_file_id' => $fileId,
         ]);
-        $this->assertSame(987654, (int) DB::table('officer_terms')->where('id', $id)->value('photo_file_id'));
 
-        // Sejak Phase 1A.3a tabel `stored_files` sudah tersedia, tetapi FK
-        // fk_officer_terms_photo tetap ditunda hingga subfase berikutnya.
+        $this->assertSame($fileId, (int) DB::table('officer_terms')->where('id', $id)->value('photo_file_id'));
+
+        // ON DELETE SET NULL: hard-delete stored_files mengosongkan photo_file_id.
+        DB::table('stored_files')->where('id', $fileId)->delete();
+
+        $this->assertNull(DB::table('officer_terms')->where('id', $id)->value('photo_file_id'));
+
+        // Tabel stored_files memang tersedia (Phase 1A.3a).
         $this->assertTrue(Schema::hasTable('stored_files'));
     }
 
@@ -372,6 +387,18 @@ class ClaimsOrganizationIntegrityTest extends TestCase
             'rt_id' => $scope === 'rt' ? $rtId : null,
             'position_name' => 'Jabatan Uji',
             'scope_type' => $scope,
+        ]);
+    }
+
+    private function insertStoredFile(string $storagePath, string $mimeType = 'application/octet-stream'): int
+    {
+        return (int) DB::table('stored_files')->insertGetId([
+            'disk' => 'private',
+            'storage_path' => $storagePath,
+            'original_filename' => basename($storagePath),
+            'generated_filename' => basename($storagePath),
+            'mime_type' => $mimeType,
+            'size_bytes' => 2048,
         ]);
     }
 

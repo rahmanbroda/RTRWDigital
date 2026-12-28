@@ -8,10 +8,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * Dokumen penduduk/peristiwa warga (tabel `resident_documents`) — Phase 1A.1.
  *
- * FK ditunda:
- *  - `file_id` → `stored_files.id` (Phase 1A.3) — relasi file BELUM dibuat
- *    karena model StoredFile belum tersedia.
- *  - `uploaded_by` → `users.id` (Phase 1A.2) — relasi `uploader()` disiapkan.
+ * FK:
+ *  - `file_id` → `stored_files.id` (`fk_resident_documents_file`, RESTRICT,
+ *    dipasang Phase 1A.3b) — relasi `file()`.
+ *  - `uploaded_by` → `users.id` (`fk_resident_documents_uploader`, SET NULL,
+ *    Phase 1A.2.1) — relasi `uploader()`.
  * Tabel tidak memiliki kolom `updated_at` di SQL v1.5.
  */
 class ResidentDocument extends Model
@@ -53,5 +54,10 @@ class ResidentDocument extends Model
     public function uploader(): BelongsTo
     {
         return $this->belongsTo(User::class, 'uploaded_by');
+    }
+
+    public function file(): BelongsTo
+    {
+        return $this->belongsTo(StoredFile::class, 'file_id');
     }
 }
