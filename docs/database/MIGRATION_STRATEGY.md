@@ -1,6 +1,6 @@
 # MIGRATION STRATEGY — DARI schema_mysql_v1.5.sql KE LARAVEL MIGRATIONS
 
-**Status:** Phase 1A.1 (grup 01 region & population) **selesai**; Phase 1A.2.1 (grup 02 bagian pertama: `roles`, `users` v1.5, `user_roles`, seeder 7 role, 2 FK users) **merged ke `main` melalui PR #3**; Phase 1A.2.2 (grup 02 bagian kedua: `kk_claims`, `organization_positions`, `officer_terms`) **merged ke `main` melalui PR #4**. **Grup 02 (Auth & Organization) tuntas dan sudah merged** — lihat §7, §9, dan §10. Grup 03 (`files_system`) dan seterusnya **belum diimplementasikan**.
+**Status (disinkronkan setelah PR #13 — 29 Desember 2026):** Grup 01 `region_population` ✅ selesai (Phase 1A.1, PR #2); Grup 02 `auth_organization` ✅ tuntas (Phase 1A.2.1 PR #3 + Phase 1A.2.2 PR #4) — lihat §7, §9, §10; Grup 03 `files_system` 🔄 **parsial** — `stored_files` (1A.3a, PR #6), FK file tertunda (1A.3b, PR #7), `settings` (1A.3c, PR #8), `audit_logs` (1A.3d, PR #9) selesai & merged, **`notifications` belum dibuat — pending keputusan desain U-06**, sehingga grup 03 belum tuntas; Grup 04 `cash_accounts_due_types` ✅ selesai (1A.4a PR #10 + 1A.4b PR #11); Grup 05 `cash_transfer_entries` ✅ selesai (1A.4c PR #12 + 1A.4d PR #13, termasuk FK sirkular transfer↔entry); Grup 06 `dues_payments_credit` ⏳ belum dimulai. Lihat §11–§12. Catatan: migration Phase 1A.3–1A.4d sudah merged ke `main` tetapi **belum diterapkan** pada DB development `rt_rw_digital` (`php artisan migrate` aditif = langkah operasional tertunda).
 **Sumber kebenaran:** `schema_mysql_v1.5.sql` (87 tabel) — jangan menyimpang tanpa ADR.
 
 ## 1. Prinsip
@@ -59,14 +59,16 @@ Keputusan pemilik produk atas temuan F-02 — wajib dipatuhi saat seeder dibuat 
    (+ FK sirkular households.head_resident_id → residents via migration terpisah; resident_documents.resident_event_id)
 02 auth_organization ✅ TERIMPLEMENTASI & MERGED: roles, users (v1.5), user_roles (Phase 1A.2.1 — PR #3);
    kk_claims, organization_positions, officer_terms (Phase 1A.2.2 — PR #4). Grup 02 TUNTAS.
-03 files_system: stored_files, settings, audit_logs, notifications
-   (+ FK rws.logo_file_id, resident_documents.file_id,
-      officer_terms.photo_file_id)
-04 cash_accounts_due_types: cash_accounts, cash_categories, due_types, due_type_rt_targets,
-   due_type_household_targets, due_type_cash_accounts
-05 cash_transfer_entries: cash_transfers, cash_entries, cash_transfer_logs, cash_period_closings,
+03 files_system 🔄 PARTIAL: stored_files ✅ (1A.3a — PR #6), settings ✅ (1A.3c — PR #8), audit_logs ✅
+   (1A.3d — PR #9); notifications ⏳ belum dibuat — pending keputusan desain U-06 (grup 03 belum tuntas);
+   FK file tertunda ✅ (1A.3b — PR #7: fk_rws_logo_file, fk_resident_documents_file, fk_officer_terms_photo)
+04 cash_accounts_due_types ✅ SELESAI (1A.4a — PR #10: cash_accounts, cash_categories; 1A.4b — PR #11:
+   due_types, due_type_rt_targets, due_type_household_targets, due_type_cash_accounts)
+05 cash_transfer_entries ✅ SELESAI (1A.4c — PR #12: cash_transfers, cash_entries, cash_transfer_logs
+   + FK sirkular fk_cash_transfers_source_entry/fk_cash_transfers_destination_entry; 1A.4d — PR #13:
+   cash_period_closings,
    cash_reports, cash_report_lines (+ FK sirkular transfer↔entry)
-06 dues_payments_credit: dues, payments, payment_allocations, payment_logs,
+06 dues_payments_credit ⏳ BELUM DIMULAI: dues, payments, payment_allocations, payment_logs,
    household_credit_ledger, credit_allocations
 07 letters: letter_types, letter_type_attachments, letter_templates, letter_number_sequences,
    letter_requests, letter_revisions, letter_attachments, letter_approvals,
@@ -142,8 +144,8 @@ dibuat berurutan dalam grup 08. `letter_approvals.slot_id → letter_type_attach
 |---|---|---|---|---|
 | `resident_events.recorded_by` | `users.id` | `fk_resident_events_recorder` | RESTRICT | ✅ **Phase 1A.2.1** |
 | `resident_documents.uploaded_by` | `users.id` | `fk_resident_documents_uploader` | SET NULL | ✅ **Phase 1A.2.1** |
-| `rws.logo_file_id` | `stored_files.id` | `fk_rws_logo_file` | SET NULL | **Phase 1A.3** (setelah `stored_files`) |
-| `resident_documents.file_id` | `stored_files.id` | `fk_resident_documents_file` | RESTRICT | **Phase 1A.3** (setelah `stored_files`) |
+| `rws.logo_file_id` | `stored_files.id` | `fk_rws_logo_file` | SET NULL | ✅ **Phase 1A.3b** (PR #7 — terpasang) |
+| `resident_documents.file_id` | `stored_files.id` | `fk_resident_documents_file` | RESTRICT | ✅ **Phase 1A.3b** (PR #7 — terpasang) |
 
 Catatan penting untuk Phase 1A.2/1A.3:
 1. Sejak Phase 1A.2.1, tabel `users` sudah memakai skema v1.5 dan FK `recorded_by`/`uploaded_by` sudah terpasang. Jangan menambah FK ke tabel `users` scaffold (sudah tidak ada).
@@ -234,9 +236,9 @@ Kolasi `utf8mb4_unicode_ci` bersifat case-insensitive, sehingga CHECK `chk_kk_cl
 
 | Kolom | Tabel target | Nama constraint (SQL v1.5) | ON DELETE | Diselesaikan di |
 |---|---|---|---|---|
-| `officer_terms.photo_file_id` | `stored_files.id` | `fk_officer_terms_photo` | SET NULL | **Phase 1A.3** (setelah `stored_files`) |
+| `officer_terms.photo_file_id` | `stored_files.id` | `fk_officer_terms_photo` | SET NULL | ✅ **Phase 1A.3b** (PR #7 — terpasang) |
 
-Kolom `photo_file_id` sudah ada sebagai `BIGINT UNSIGNED NULL` tanpa integritas referensial; tabel `stored_files` **tidak** dibuat pada fase ini. Diuji di `ClaimsOrganizationSchemaTest::test_officer_terms_photo_foreign_key_is_still_deferred` dan `ClaimsOrganizationIntegrityTest::test_officer_terms_photo_file_id_is_nullable_without_foreign_key`.
+**Diselesaikan di Phase 1A.3b (PR #7):** `fk_officer_terms_photo` terpasang (`photo_file_id` → `stored_files.id`, SET NULL) setelah `stored_files` tersedia; diuji di `ClaimsOrganizationSchemaTest::test_officer_terms_photo_foreign_key_is_installed` (test "still deferred" dari Phase 1A.2.2 telah dip rename sesuai kondisi terkini).
 
 **Test baru (25 test):**
 
@@ -269,4 +271,40 @@ Database development `rt_rw_digital` **tidak** menerima `migrate:fresh`, `db:wip
 - **Enkripsi/dekripsi identitas** (algoritma ciphertext + HMAC ditetapkan di Phase 1B/1C).
 - **Service Layer Phase 1C** — termasuk normalisasi nilai case-insensitive dan penegakan aturan duplikasi scope/klaim aktif.
 
-Tabel `stored_files`/`settings`/`audit_logs`/`notifications` juga belum dibuat (Phase 1A.3).
+Tabel `stored_files`, `settings`, dan `audit_logs` kini sudah dibuat di Phase 1A.3a/1A.3c/1A.3d (PR #6/#8/#9, merged ke `main`); `notifications` masih belum dibuat — pending keputusan desain U-06 (lihat §11).
+
+## 11. Status Implementasi Phase 1A.3 (Grup 03 — Files & System; Parsial)
+
+**Grup 03 `files_system` — parsial: sub-fase 1A.3a–1A.3d selesai & merged (PR #6–#9); `notifications` belum dibuat — pending keputusan desain U-06. Grup 03 belum ditandai tuntas.**
+
+| Sub-fase | PR | Merge commit | Migration | Tabel / objek |
+|---|---|---|---|---|
+| 1A.3a Stored Files | #6 | `392845cf46681ea153e70d41c2d3eb3650238b57` | `2026_12_27_300001_create_stored_files_table` | `stored_files` + model `StoredFile` |
+| 1A.3b Deferred File FKs | #7 | `826db0a685d1a2758324e22f2fa6f534242dacfe` | `2026_12_27_300002_add_stored_files_foreign_keys_to_existing_tables` | `fk_rws_logo_file` (SET NULL), `fk_resident_documents_file` (RESTRICT), `fk_officer_terms_photo` (SET NULL) |
+| 1A.3c Settings | #8 | `3edeb840f8ac4b385f4606d3f577bc7b26938653` | `2026_12_28_300001_create_settings_table` | `settings` + model `Setting` |
+| 1A.3d Audit Logs | #9 | `a8a2e3f25ace393ca1aa248645acc065731fd114` | `2026_12_28_300003_create_audit_logs_table` | `audit_logs` + model `AuditLog` |
+
+- **1A.3a**: `stored_files` sesuai baseline — InnoDB, `utf8mb4_unicode_ci`, unique `uq_stored_files_path` (disk, storage_path), CHECK `chk_stored_files_classification` (public/internal/personal/sensitive), `sha256_hash` BINARY(32); `uploaded_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP & `deleted_at` nullable = pengecualian §4 terdokumentasi. Model `StoredFile`: `$timestamps = false`, SoftDeletes, FK `fk_stored_files_uploader` (SET NULL), relasi `uploader()`.
+- **1A.3b**: tiga FK tertunda (§7/§10) terpasang via `Schema::table` (pola §2) + index pendukung; relasi aditif pada `Rw`/`ResidentDocument`/`OfficerTerm`/`StoredFile` (`logoFile()`, `file()`, `photoFile()`, `rwLogos()`, `residentDocuments()`, `officerPhotos()`).
+- **1A.3c**: F-04/§2.1 dipatuhi — `settings` tidak menyimpan rahasia; `is_secret` hanya metadata; tidak ada `SettingSeeder`/key default. Model `Setting`: cast `is_secret` boolean, tanpa cast `setting_value`/`value_type`, relasi `updatedBy()`; balik `User::settingsUpdated()`.
+- **1A.3d**: `audit_logs` — `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP (tanpa `updated_at`, tanpa ON UPDATE); `ip_address` VARBINARY(16); FK `fk_audit_rw`/`fk_audit_rt`/`fk_audit_user` (SET NULL); index `idx_audit_user_time`, `idx_audit_entity`, `idx_audit_scope_time`. Model `AuditLog`: `UPDATED_AT = null`, cast JSON `before_data`/`after_data`, menyembunyikan `before_data`, `after_data`, `ip_address`, `user_agent` dari serialisasi; relasi `rw()`, `rt()`, `user()`; balik `auditLogs()` pada `Rw`/`Rt`/`User`. Privasi mengikuti Database Design §10.3 — sanitasi data before/after adalah tanggung jawab Audit Writer/Service fase berikutnya.
+- **Notifications — pending (belum diimplementasikan):** tidak ada migration/model `notifications` di repository. U-06 (`docs/PROJECT_ANALYSIS.md`) belum terjawab: jenis notifikasi, penentuan penerima, mekanisme polling vs queue, mekanisme pengiriman in-app — menunggu keputusan desain Product Owner. PR #9 secara eksplisit menyatakan design blocker notifications belum diselesaikan. **Jangan mengarang keputusan produk; grup 03 belum tuntas.**
+- **Test (kondisi terkini, MySQL `rt_rw_digital_test`, safety guard §8 aktif):** `StoredFilesSchemaTest` (14), `StoredFileModelTest` (8), `StoredFileIntegrityTest` (12), `StoredFilesMigrationTest` (4); `SettingsSchemaTest` (11), `SettingModelTest` (5), `SettingIntegrityTest` (6); `AuditLogsSchemaTest` (13), `AuditLogModelTest` (9), `AuditLogIntegrityTest` (11).
+- **DB dev:** migration 1A.3 belum diterapkan pada `rt_rw_digital` (`php artisan migrate` aditif = langkah operasional tertunda); tidak ada `migrate:fresh`/`db:wipe`/rollback di dev.
+
+## 12. Status Implementasi Phase 1A.4 (Grup 04 & 05 — Cash Schema)
+
+**Grup 04 `cash_accounts_due_types` ✅ selesai (PR #10–#11, merged ke `main`). Grup 05 `cash_transfer_entries` ✅ selesai (PR #12–#13, merged ke `main`, termasuk FK sirkular transfer↔entry). Grup 06 `dues_payments_credit` belum dimulai.**
+
+| Sub-fase | PR | Merge commit | Migration | Tabel |
+|---|---|---|---|---|
+| 1A.4a Cash Accounts & Cash Categories | #10 | `7e1ba990f7c8207e2ea31e15968a7bff6ee194a2` | `2026_12_28_400001_create_cash_accounts_table`, `…_400002_create_cash_categories_table` | `cash_accounts`, `cash_categories` |
+| 1A.4b Due Types & Targets | #11 | `20c27513f3ffa77f50bc8592ef9c373ee3559180` | `…_400003_create_due_types_table` s.d. `…_400006_create_due_type_cash_accounts_table` | `due_types`, `due_type_rt_targets`, `due_type_household_targets`, `due_type_cash_accounts` |
+| 1A.4c Cash Transfers & Entries | #12 | `efab9f28443f59a1b4099ef1b9bdcadbd1af911e` | `…_400007_create_cash_transfers_table`, `…_400008_create_cash_entries_table`, `…_400009_add_cash_transfers_entry_foreign_keys`, `…_400010_create_cash_transfer_logs_table` | `cash_transfers`, `cash_entries` (+ self-FK `reversal_of_id`), `cash_transfer_logs`; FK sirkular `fk_cash_transfers_source_entry` & `fk_cash_transfers_destination_entry` (RESTRICT) |
+| 1A.4d Cash Period Closings & Reports | #13 | `c942f397f8c4d9aa9748da09ba2346ea14741f7c` | `…_400011_create_cash_period_closings_table`, `…_400012_create_cash_reports_table`, `…_400013_create_cash_report_lines_table` | `cash_period_closings`, `cash_reports` (FK PDF → `stored_files`), `cash_report_lines` (tanpa kolom timestamp, `category_id` nullable) |
+
+- **1A.4a/1A.4b (12 tabel cash + due-type sampai sini):** model `CashAccount`, `CashCategory`, `DueType`, `DueTypeRtTarget`, `DueTypeHouseholdTarget`, `DueTypeCashAccount` (`$fillable` eksplisit, cast boolean/integer sesuai kolom, tanpa SoftDeletes); CHECK baseline (`chk_cash_accounts_scope`/`_kind`, `chk_cash_categories_type`, `chk_due_types_billing`/`_frequency`/`_target`/`_due_day`/`_advance`) ditegakkan MySQL via `DB::statement()` (§2).
+- **1A.4c/1A.4d:** model `CashTransfer`, `CashEntry`, `CashTransferLog` (`UPDATED_AT = null` — baseline hanya `created_at`), `CashPeriodClosing`, `CashReport`, `CashReportLine` (`$timestamps = false` — baseline tanpa kolom timestamp); FK sirkular 1A.4c dan FK PDF `fk_cash_reports_pdf` → `stored_files` (1A.4d) mengikuti nama constraint baseline (§3).
+- **Test (kondisi terkini, MySQL `rt_rw_digital_test`, safety guard §8 aktif):** 1A.4a: 53 (schema 16 / model 8 / integrity 29); 1A.4b: 77 (`DueTypesSchemaTest` 23, `DueTypeModelTest` 11, `DueTypeIntegrityTest` 43); 1A.4c: 74 (schema 22 / model 14 / integrity 38); 1A.4d: 63 (schema 20 / model 11 / integrity 32); full suite saat PR #13 **494 tes / 4584 assertion** (sequential).
+- **DB dev:** migration 1A.4 (dan 1A.3) belum diterapkan pada `rt_rw_digital` (dev 22 tabel / 19 migration `Ran` per verifikasi saat PR #13); penerapan aditif via `php artisan migrate` = langkah operasional tertunda; tidak ada `migrate:fresh`/`db:wipe`/rollback di dev pada fase-fase ini.
+- **Batasan cakupan:** service kas (perhitungan saldo, workflow tutup buku/buka kembali, generation laporan PDF/Excel), Policy, endpoint/controller, frontend, dan seeder kas belum dibuat — pekerjaan fase Service/Policy berikutnya; aturan bisnis tidak ditambahkan ke DB di luar baseline (§2).
