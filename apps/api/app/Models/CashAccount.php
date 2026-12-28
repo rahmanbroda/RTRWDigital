@@ -65,4 +65,9 @@ class CashAccount extends Model
     {
         return $this->hasMany(CashCategory::class, 'cash_account_id');
     }
+
+    public function dueTypeTargets(): HasMany
+    {
+        return $this->hasMany(DueTypeCashAccount::class, 'cash_account_id');
+    }
 }

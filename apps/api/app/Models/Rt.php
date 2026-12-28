@@ -65,4 +65,9 @@ class Rt extends Model
     {
         return $this->hasMany(CashAccount::class, 'rt_id');
     }
+
+    public function dueTypeTargets(): HasMany
+    {
+        return $this->hasMany(DueTypeRtTarget::class, 'rt_id');
+    }
 }

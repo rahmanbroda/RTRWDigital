@@ -79,4 +79,9 @@ class Rw extends Model
     {
         return $this->hasMany(CashCategory::class, 'rw_id');
     }
+
+    public function dueTypes(): HasMany
+    {
+        return $this->hasMany(DueType::class, 'rw_id');
+    }
 }

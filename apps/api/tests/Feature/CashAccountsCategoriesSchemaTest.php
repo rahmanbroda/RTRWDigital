@@ -38,11 +38,13 @@ class CashAccountsCategoriesSchemaTest extends TestCase
         $this->assertTrue(Schema::hasTable('cash_accounts'), 'Tabel cash_accounts harus tersedia.');
         $this->assertTrue(Schema::hasTable('cash_categories'), 'Tabel cash_categories harus tersedia.');
 
-        // Tabel lain kelompok 04 & setelahnya belum dikerjakan pada subfase ini.
-        $this->assertFalse(Schema::hasTable('due_types'), 'Tabel due_types belum boleh dibuat pada Phase 1A.4a.');
-        $this->assertFalse(Schema::hasTable('due_type_rt_targets'), 'Tabel due_type_rt_targets belum boleh dibuat pada Phase 1A.4a.');
-        $this->assertFalse(Schema::hasTable('due_type_household_targets'), 'Tabel due_type_household_targets belum boleh dibuat pada Phase 1A.4a.');
-        $this->assertFalse(Schema::hasTable('due_type_cash_accounts'), 'Tabel due_type_cash_accounts belum boleh dibuat pada Phase 1A.4a.');
+        // Phase 1A.4b menambahkan empat tabel due_types; assertion "belum
+        // dibuat" untuk tabel-tabel tersebut diperbarui menjadi tersedia.
+        // Tabel kelompok 05/06 & setelahnya tetap belum dibuat pada subfase ini.
+        $this->assertTrue(Schema::hasTable('due_types'), 'Tabel due_types harus tersedia mulai Phase 1A.4b.');
+        $this->assertTrue(Schema::hasTable('due_type_rt_targets'), 'Tabel due_type_rt_targets harus tersedia mulai Phase 1A.4b.');
+        $this->assertTrue(Schema::hasTable('due_type_household_targets'), 'Tabel due_type_household_targets harus tersedia mulai Phase 1A.4b.');
+        $this->assertTrue(Schema::hasTable('due_type_cash_accounts'), 'Tabel due_type_cash_accounts harus tersedia mulai Phase 1A.4b.');
         $this->assertFalse(Schema::hasTable('cash_transfers'), 'Tabel cash_transfers belum boleh dibuat pada Phase 1A.4a.');
         $this->assertFalse(Schema::hasTable('cash_entries'), 'Tabel cash_entries belum boleh dibuat pada Phase 1A.4a.');
         $this->assertFalse(Schema::hasTable('cash_transfer_logs'), 'Tabel cash_transfer_logs belum boleh dibuat pada Phase 1A.4a.');
