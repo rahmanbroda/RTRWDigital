@@ -125,4 +125,9 @@ class User extends Authenticatable
     {
         return $this->hasMany(CashAccount::class, 'created_by');
     }
+
+    public function dueTypesCreated(): HasMany
+    {
+        return $this->hasMany(DueType::class, 'created_by');
+    }
 }

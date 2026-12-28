@@ -1,0 +1,63 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * Phase 1A.4b — tabel `due_type_rt_targets` (target iuran berdasarkan RT),
+ * sesuai schema_mysql_v1.5.sql. Dibuat SETELAH `due_types` karena memiliki
+ * FK fk_due_type_rt_due_type ke due_types.id.
+ *
+ * Kebijakan timestamp (MIGRATION_STRATEGY §4): tabel tanpa `updated_at` di
+ * baseline memakai `timestamp('created_at')->nullable()->useCurrent()` →
+ * TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP (sesuai DDL baseline); Eloquent
+ * tetap mengelola created_at (model DueTypeRtTarget: UPDATED_AT = null).
+ * Tidak ada ON UPDATE CURRENT_TIMESTAMP.
+ *
+ * Dua FK baseline: fk_due_type_rt_due_type (RESTRICT), fk_due_type_rt_rt
+ * (RESTRICT). Tidak ada CHECK constraint baseline pada tabel ini.
+ * Index pendukung FK dibiarkan pada MySQL (tidak dibuat manual agar tidak
+ * duplikat).
+ *
+ * Catatan scope fase: aturan bisnis lintas tabel (RT target harus dalam RW
+ * yang sama dengan due type, kesesuaian target_mode 'selected_rts' dengan
+ * isi tabel) BUKAN tanggung jawab constraint database di subfase ini —
+ * akan ditangani Service/Policy pada fase bisnis berikutnya.
+ */
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('due_type_rt_targets', function (Blueprint $table) {
+            $table->engine = 'InnoDB';
+            $table->charset = 'utf8mb4';
+            $table->collation = 'utf8mb4_unicode_ci';
+
+            $table->id();
+            $table->unsignedBigInteger('due_type_id');
+            $table->unsignedBigInteger('rt_id');
+            // Kebijakan timestamp §4: tanpa updated_at; created_at nullable
+            // dengan default database CURRENT_TIMESTAMP (sesuai baseline).
+            $table->timestamp('created_at')->nullable()->useCurrent();
+
+            // Index eksplisit baseline (nama & urutan kolom persis).
+            $table->unique(['due_type_id', 'rt_id'], 'uq_due_type_rt_target');
+
+            // FK baseline (index pendukung dibiarkan pada MySQL).
+            $table->foreign('due_type_id', 'fk_due_type_rt_due_type')->references('id')->on('due_types')->restrictOnDelete();
+            $table->foreign('rt_id', 'fk_due_type_rt_rt')->references('id')->on('rts')->restrictOnDelete();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('due_type_rt_targets');
+    }
+};

@@ -92,4 +92,9 @@ class Household extends Model
     {
         return $this->hasMany(KkClaim::class, 'approved_household_id');
     }
+
+    public function dueTypeTargets(): HasMany
+    {
+        return $this->hasMany(DueTypeHouseholdTarget::class, 'household_id');
+    }
 }
