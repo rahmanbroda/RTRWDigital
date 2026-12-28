@@ -110,4 +110,9 @@ class User extends Authenticatable
     {
         return $this->hasMany(StoredFile::class, 'uploaded_by');
     }
+
+    public function settingsUpdated(): HasMany
+    {
+        return $this->hasMany(Setting::class, 'updated_by');
+    }
 }

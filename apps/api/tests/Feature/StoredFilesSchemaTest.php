@@ -32,8 +32,9 @@ class StoredFilesSchemaTest extends TestCase
     {
         $this->assertTrue(Schema::hasTable('stored_files'), 'Tabel stored_files harus tersedia.');
 
-        // Tabel lain di grup 03 belum termasuk ruang lingkup Phase 1A.3a.
-        foreach (['settings', 'audit_logs', 'notifications'] as $table) {
+        // Tabel lain di grup 03 (settings sudah dibuat pada Phase 1A.3c) belum
+        // termasuk ruang lingkup Phase 1A.3a.
+        foreach (['audit_logs', 'notifications'] as $table) {
             $this->assertFalse(Schema::hasTable($table), "Tabel {$table} belum boleh dibuat pada Phase 1A.3a.");
         }
     }
