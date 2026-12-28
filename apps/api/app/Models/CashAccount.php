@@ -21,6 +21,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  *   via `cash_account_id`), `transfersAsSource()` dan
  *   `transfersAsDestination()` (hasMany CashTransfer via
  *   `source_cash_account_id`/`destination_cash_account_id`).
+ * - Relasi balik Phase 1A.4d (aditif): `periodClosings()` (hasMany
+ *   CashPeriodClosing via `cash_account_id`) dan `reports()` (hasMany
+ *   CashReport via `cash_account_id`).
  * - Aturan bisnis lintas tabel (rt_id harus satu RW dengan rw_id, kesesuaian
  *   jenis akun/kategori, kewenangan bendahara) bukan tanggung jawab model —
  *   akan ditangani Service/Policy pada fase bisnis berikutnya.
@@ -88,5 +91,15 @@ class CashAccount extends Model
     public function transfersAsDestination(): HasMany
     {
         return $this->hasMany(CashTransfer::class, 'destination_cash_account_id');
+    }
+
+    public function periodClosings(): HasMany
+    {
+        return $this->hasMany(CashPeriodClosing::class, 'cash_account_id');
+    }
+
+    public function reports(): HasMany
+    {
+        return $this->hasMany(CashReport::class, 'cash_account_id');
     }
 }

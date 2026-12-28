@@ -19,6 +19,9 @@ use Laravel\Sanctum\HasApiTokens;
  * - Kolom identitas sensitif `phone_ciphertext` + `phone_hmac` tidak memiliki
  *   accessor/mutator enkripsi di tahap ini (algoritma di Phase 1B) dan
  *   disembunyikan bersama password & remember_token dari serialisasi.
+ * - Relasi balik aditif Phase 1A.4d: `periodClosingsClosed()`,
+ *   `periodClosingsReopened()`, dan `reportsPublished()` (hasMany ke
+ *   CashPeriodClosing/CashReport via FK ON DELETE SET NULL).
  */
 class User extends Authenticatable
 {
@@ -159,5 +162,20 @@ class User extends Authenticatable
     public function transferLogsAsActor(): HasMany
     {
         return $this->hasMany(CashTransferLog::class, 'actor_user_id');
+    }
+
+    public function periodClosingsClosed(): HasMany
+    {
+        return $this->hasMany(CashPeriodClosing::class, 'closed_by');
+    }
+
+    public function periodClosingsReopened(): HasMany
+    {
+        return $this->hasMany(CashPeriodClosing::class, 'reopened_by');
+    }
+
+    public function reportsPublished(): HasMany
+    {
+        return $this->hasMany(CashReport::class, 'published_by');
     }
 }

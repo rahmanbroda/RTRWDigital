@@ -23,6 +23,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * - Relasi balik (Phase 1A.4c, aditif): `transferProofs()`
  *   (`fk_cash_transfers_proof`, SET NULL) dan `entryAttachments()`
  *   (`fk_cash_entries_attachment`, SET NULL).
+ * - Relasi balik (Phase 1A.4d, aditif): `reportPdfs()`
+ *   (`fk_cash_reports_pdf`, SET NULL).
  */
 class StoredFile extends Model
 {
@@ -88,5 +90,10 @@ class StoredFile extends Model
     public function entryAttachments(): HasMany
     {
         return $this->hasMany(CashEntry::class, 'attachment_file_id');
+    }
+
+    public function reportPdfs(): HasMany
+    {
+        return $this->hasMany(CashReport::class, 'pdf_file_id');
     }
 }
