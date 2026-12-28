@@ -22,6 +22,12 @@ use Illuminate\Support\Facades\Schema;
  * memperbaiki data secara otomatis (tidak ada UPDATE/DELETE/cleanup, tidak ada
  * perubahan nullability).
  *
+ * Fail-closed kepemilikan nama index: sebelum DDL apa pun, migrasi memeriksa
+ * apakah nama index yang dicadangkan (`idx_<tabel>_<kolom>`) sudah dipakai
+ * index yang sudah ada sebelum migrasi. Bila konflik, migrasi berhenti dengan
+ * exception berisi tabel + nama index yang konflik — index lama tidak dihapus
+ * maupun diubah karena bukan dibuat oleh migrasi ini.
+ *
  * Soft-deleted `stored_files` (deleted_at terisi) tetap dihitung sebagai target
  * FK yang valid karena baris fisiknya masih ada.
  *
@@ -55,7 +61,19 @@ return new class extends Migration
             throw new RuntimeException('Migrasi FK Phase 1A.3b gagal: tabel `stored_files` belum tersedia (Phase 1A.3a).');
         }
 
-        // Preflight fail-closed: hitung referensi yatim sebelum DDL apa pun.
+        // Preflight 1 — konflik nama index (fail-closed, tanpa DDL maupun
+        // perubahan data): nama index yang dicadangkan migrasi belum boleh
+        // sudah dipakai index yang sudah ada sebelum migrasi dijalankan.
+        $conflicts = $this->reservedIndexNameConflicts();
+
+        if ($conflicts !== []) {
+            throw new RuntimeException(
+                'Migrasi FK Phase 1A.3b GAGAL (fail-closed) — nama index yang dicadangkan migrasi sudah dipakai index yang sudah ada: '.implode('; ', $conflicts).
+                '. Index tsb tidak dihapus atau diubah oleh migrasi; ganti nama index yang konflik (atau lepas index tsb) lalu jalankan ulang migrasi.'
+            );
+        }
+
+        // Preflight 2 — fail-closed: hitung referensi yatim sebelum DDL apa pun.
         $violations = [];
 
         foreach (self::RELATIONS as $relation) {
@@ -96,7 +114,9 @@ return new class extends Migration
      * constraint, lalu HANYA index pendukung atas nama eksplisit milik migrasi
      * ini (`idx_<tabel>_<kolom>`) yang dihapus. Index lain pada kolom FK — index
      * single-column terpisah, index komposit, atau index milik migration lain —
-     * dipertahankan. Kompatibel dengan MySQL 8.4.
+     * dipertahankan. Karena `up()` fail-closed terhadap konflik nama index,
+     * index atas nama eksplisit yang ada setelah `up()` sukses pasti dibuat oleh
+     * migrasi ini. Kompatibel dengan MySQL 8.4.
      */
     public function down(): void
     {
@@ -173,5 +193,25 @@ return new class extends Migration
         );
 
         return $rows !== [];
+    }
+
+    /**
+     * Nama index yang dicadangkan migrasi yang sudah dipakai index lain di
+     * tabel target sebelum migrasi dijalankan (konflik kepemilikan nama).
+     * Pemeriksaan read-only ini dijalankan sebelum DDL apa pun di `up()`.
+     *
+     * @return list<string>
+     */
+    private function reservedIndexNameConflicts(): array
+    {
+        $conflicts = [];
+
+        foreach (self::RELATIONS as $relation) {
+            if ($this->hasIndexNamed($relation['table'], $relation['index'])) {
+                $conflicts[] = "{$relation['table']}.{$relation['index']}";
+            }
+        }
+
+        return $conflicts;
     }
 };
