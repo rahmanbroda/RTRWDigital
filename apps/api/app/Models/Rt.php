@@ -60,4 +60,9 @@ class Rt extends Model
     {
         return $this->hasMany(AuditLog::class, 'rt_id');
     }
+
+    public function cashAccounts(): HasMany
+    {
+        return $this->hasMany(CashAccount::class, 'rt_id');
+    }
 }

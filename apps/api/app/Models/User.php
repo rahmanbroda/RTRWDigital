@@ -120,4 +120,9 @@ class User extends Authenticatable
     {
         return $this->hasMany(AuditLog::class, 'user_id');
     }
+
+    public function cashAccountsCreated(): HasMany
+    {
+        return $this->hasMany(CashAccount::class, 'created_by');
+    }
 }

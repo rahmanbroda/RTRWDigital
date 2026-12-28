@@ -1,0 +1,68 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+/**
+ * Akun kas (tabel `cash_accounts`) — Phase 1A.4a.
+ *
+ * - Timestamp Eloquent aktif (created_at/updated_at TIMESTAMP nullable tanpa
+ *   default database — MIGRATION_STRATEGY §4).
+ * - `is_active` di-cast boolean; `scope_type` dan `account_kind` TIDAK
+ *   di-cast otomatis (nilai tetap string apa adanya).
+ * - Tanpa SoftDeletes (baseline tidak memiliki deleted_at).
+ * - Relasi: `rw()`, `rt()` (nullable, scope RT), `creator()` (belongsTo User
+ *   via `created_by`, FK ON DELETE SET NULL), `categories()` (hasMany
+ *   CashCategory via `cash_account_id`).
+ * - Aturan bisnis lintas tabel (rt_id harus satu RW dengan rw_id, kesesuaian
+ *   jenis akun/kategori, kewenangan bendahara) bukan tanggung jawab model —
+ *   akan ditangani Service/Policy pada fase bisnis berikutnya.
+ */
+class CashAccount extends Model
+{
+    protected $table = 'cash_accounts';
+
+    protected $fillable = [
+        'rw_id',
+        'scope_type',
+        'rt_id',
+        'account_code',
+        'account_name',
+        'account_kind',
+        'is_active',
+        'created_by',
+    ];
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'is_active' => 'boolean',
+        ];
+    }
+
+    public function rw(): BelongsTo
+    {
+        return $this->belongsTo(Rw::class, 'rw_id');
+    }
+
+    public function rt(): BelongsTo
+    {
+        return $this->belongsTo(Rt::class, 'rt_id');
+    }
+
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function categories(): HasMany
+    {
+        return $this->hasMany(CashCategory::class, 'cash_account_id');
+    }
+}

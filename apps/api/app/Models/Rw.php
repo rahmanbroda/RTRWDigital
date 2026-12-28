@@ -69,4 +69,14 @@ class Rw extends Model
     {
         return $this->hasMany(AuditLog::class, 'rw_id');
     }
+
+    public function cashAccounts(): HasMany
+    {
+        return $this->hasMany(CashAccount::class, 'rw_id');
+    }
+
+    public function cashCategories(): HasMany
+    {
+        return $this->hasMany(CashCategory::class, 'rw_id');
+    }
 }
