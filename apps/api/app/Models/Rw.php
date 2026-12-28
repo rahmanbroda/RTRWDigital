@@ -64,4 +64,9 @@ class Rw extends Model
     {
         return $this->belongsTo(StoredFile::class, 'logo_file_id');
     }
+
+    public function auditLogs(): HasMany
+    {
+        return $this->hasMany(AuditLog::class, 'rw_id');
+    }
 }

@@ -34,9 +34,8 @@ class SettingsSchemaTest extends TestCase
     {
         $this->assertTrue(Schema::hasTable('settings'), 'Tabel settings harus tersedia.');
 
-        foreach (['audit_logs', 'notifications'] as $table) {
-            $this->assertFalse(Schema::hasTable($table), "Tabel {$table} belum boleh dibuat pada Phase 1A.3c.");
-        }
+        // Phase 1A.3d sudah membuat `audit_logs`; `notifications` masih belum dibuat.
+        $this->assertFalse(Schema::hasTable('notifications'), 'Tabel notifications belum boleh dibuat pada Phase 1A.3c.');
     }
 
     public function test_column_list_matches_schema_v15_exactly_and_in_order(): void

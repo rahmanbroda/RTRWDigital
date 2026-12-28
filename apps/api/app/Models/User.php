@@ -115,4 +115,9 @@ class User extends Authenticatable
     {
         return $this->hasMany(Setting::class, 'updated_by');
     }
+
+    public function auditLogs(): HasMany
+    {
+        return $this->hasMany(AuditLog::class, 'user_id');
+    }
 }
