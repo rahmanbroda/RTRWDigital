@@ -17,6 +17,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * - Relasi: `rw()`, `rt()` (nullable, scope RT), `creator()` (belongsTo User
  *   via `created_by`, FK ON DELETE SET NULL), `categories()` (hasMany
  *   CashCategory via `cash_account_id`).
+ * - Relasi balik Phase 1A.4c (aditif): `cashEntries()` (hasMany CashEntry
+ *   via `cash_account_id`), `transfersAsSource()` dan
+ *   `transfersAsDestination()` (hasMany CashTransfer via
+ *   `source_cash_account_id`/`destination_cash_account_id`).
  * - Aturan bisnis lintas tabel (rt_id harus satu RW dengan rw_id, kesesuaian
  *   jenis akun/kategori, kewenangan bendahara) bukan tanggung jawab model —
  *   akan ditangani Service/Policy pada fase bisnis berikutnya.
@@ -69,5 +73,20 @@ class CashAccount extends Model
     public function dueTypeTargets(): HasMany
     {
         return $this->hasMany(DueTypeCashAccount::class, 'cash_account_id');
+    }
+
+    public function cashEntries(): HasMany
+    {
+        return $this->hasMany(CashEntry::class, 'cash_account_id');
+    }
+
+    public function transfersAsSource(): HasMany
+    {
+        return $this->hasMany(CashTransfer::class, 'source_cash_account_id');
+    }
+
+    public function transfersAsDestination(): HasMany
+    {
+        return $this->hasMany(CashTransfer::class, 'destination_cash_account_id');
     }
 }

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * Kategori kas (tabel `cash_categories`) — Phase 1A.4a.
@@ -14,7 +15,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  *   `category_type` TIDAK di-cast otomatis (nilai tetap string).
  * - Tanpa SoftDeletes (baseline tidak memiliki deleted_at).
  * - Relasi: `rw()`, `cashAccount()` (belongsTo CashAccount via
- *   `cash_account_id`, nullable, FK ON DELETE RESTRICT).
+ *   `cash_account_id`, nullable, FK ON DELETE RESTRICT), `cashEntries()`
+ *   (hasMany CashEntry via `category_id`, FK ON DELETE RESTRICT, nullable).
  * - Perilaku unique baseline dengan komponen NULL (rw_id, cash_account_id,
  *   category_code) dipertahankan apa adanya; penegakan keunikan yang lebih
  *   ketat adalah pekerjaan fase Service Layer berikutnya.
@@ -52,5 +54,10 @@ class CashCategory extends Model
     public function cashAccount(): BelongsTo
     {
         return $this->belongsTo(CashAccount::class, 'cash_account_id');
+    }
+
+    public function cashEntries(): HasMany
+    {
+        return $this->hasMany(CashEntry::class, 'category_id');
     }
 }

@@ -20,6 +20,9 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  *   `rwLogos()` (`fk_rws_logo_file`, SET NULL), `residentDocuments()`
  *   (`fk_resident_documents_file`, RESTRICT), dan `officerPhotos()`
  *   (`fk_officer_terms_photo`, SET NULL).
+ * - Relasi balik (Phase 1A.4c, aditif): `transferProofs()`
+ *   (`fk_cash_transfers_proof`, SET NULL) dan `entryAttachments()`
+ *   (`fk_cash_entries_attachment`, SET NULL).
  */
 class StoredFile extends Model
 {
@@ -75,5 +78,15 @@ class StoredFile extends Model
     public function officerPhotos(): HasMany
     {
         return $this->hasMany(OfficerTerm::class, 'photo_file_id');
+    }
+
+    public function transferProofs(): HasMany
+    {
+        return $this->hasMany(CashTransfer::class, 'proof_file_id');
+    }
+
+    public function entryAttachments(): HasMany
+    {
+        return $this->hasMany(CashEntry::class, 'attachment_file_id');
     }
 }
