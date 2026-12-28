@@ -84,4 +84,9 @@ class Rw extends Model
     {
         return $this->hasMany(DueType::class, 'rw_id');
     }
+
+    public function cashTransfers(): HasMany
+    {
+        return $this->hasMany(CashTransfer::class, 'rw_id');
+    }
 }

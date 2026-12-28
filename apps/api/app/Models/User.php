@@ -130,4 +130,34 @@ class User extends Authenticatable
     {
         return $this->hasMany(DueType::class, 'created_by');
     }
+
+    public function cashTransfersCreated(): HasMany
+    {
+        return $this->hasMany(CashTransfer::class, 'created_by');
+    }
+
+    public function cashTransfersSent(): HasMany
+    {
+        return $this->hasMany(CashTransfer::class, 'sent_by');
+    }
+
+    public function cashTransfersReceived(): HasMany
+    {
+        return $this->hasMany(CashTransfer::class, 'received_by');
+    }
+
+    public function cashEntriesCreated(): HasMany
+    {
+        return $this->hasMany(CashEntry::class, 'created_by');
+    }
+
+    public function cashEntriesApproved(): HasMany
+    {
+        return $this->hasMany(CashEntry::class, 'approved_by');
+    }
+
+    public function transferLogsAsActor(): HasMany
+    {
+        return $this->hasMany(CashTransferLog::class, 'actor_user_id');
+    }
 }
