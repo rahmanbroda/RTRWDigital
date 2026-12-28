@@ -55,4 +55,9 @@ class Rt extends Model
     {
         return $this->hasMany(OrganizationPosition::class, 'rt_id');
     }
+
+    public function auditLogs(): HasMany
+    {
+        return $this->hasMany(AuditLog::class, 'rt_id');
+    }
 }
