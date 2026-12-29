@@ -22,6 +22,8 @@ use Laravel\Sanctum\HasApiTokens;
  * - Relasi balik aditif Phase 1A.4d: `periodClosingsClosed()`,
  *   `periodClosingsReopened()`, dan `reportsPublished()` (hasMany ke
  *   CashPeriodClosing/CashReport via FK ON DELETE SET NULL).
+ * - Relasi balik aditif Phase 1A.3e: `notifications()` (hasMany
+ *   Notification via `user_id`, FK ON DELETE RESTRICT).
  */
 class User extends Authenticatable
 {
@@ -177,5 +179,10 @@ class User extends Authenticatable
     public function reportsPublished(): HasMany
     {
         return $this->hasMany(CashReport::class, 'published_by');
+    }
+
+    public function notifications(): HasMany
+    {
+        return $this->hasMany(Notification::class, 'user_id');
     }
 }

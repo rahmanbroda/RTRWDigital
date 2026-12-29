@@ -28,13 +28,17 @@ class StoredFilesSchemaTest extends TestCase
         $this->assertSame('rt_rw_digital_test', (string) DB::selectOne('SELECT DATABASE() AS db')->db);
     }
 
-    public function test_stored_files_table_exists_and_other_group_three_tables_are_not_created(): void
+    public function test_stored_files_and_later_group_three_tables_exist(): void
     {
         $this->assertTrue(Schema::hasTable('stored_files'), 'Tabel stored_files harus tersedia.');
 
-        // Tabel lain di grup 03: `settings` dibuat Phase 1A.3c dan `audit_logs`
-        // dibuat Phase 1A.3d; `notifications` masih belum dibuat.
-        $this->assertFalse(Schema::hasTable('notifications'), 'Tabel notifications belum boleh dibuat pada Phase 1A.3a.');
+        // Tabel lain di grup 03: `settings` dibuat Phase 1A.3c, `audit_logs`
+        // dibuat Phase 1A.3d, dan `notifications` dibuat Phase 1A.3e
+        // (keputusan U-06 disetujui) — assertion "belum dibuat" diperbarui
+        // menjadi tersedia.
+        $this->assertTrue(Schema::hasTable('settings'), 'Tabel settings harus tersedia mulai Phase 1A.3c.');
+        $this->assertTrue(Schema::hasTable('audit_logs'), 'Tabel audit_logs harus tersedia mulai Phase 1A.3d.');
+        $this->assertTrue(Schema::hasTable('notifications'), 'Tabel notifications harus tersedia mulai Phase 1A.3e.');
     }
 
     public function test_column_list_matches_schema_v15_exactly_and_in_order(): void
