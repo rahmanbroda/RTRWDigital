@@ -11,6 +11,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  *
  * Phase 1A.3b: FK `fk_rws_logo_file` (`logo_file_id` → `stored_files.id`,
  * ON DELETE SET NULL) terpasang; relasi `logoFile()` tersedia.
+ * Phase 1A.5a: relasi balik `dues()` (hasMany Due via `rw_id`, FK ON DELETE
+ * RESTRICT) ditambahkan secara aditif.
  */
 class Rw extends Model
 {
@@ -88,5 +90,10 @@ class Rw extends Model
     public function cashTransfers(): HasMany
     {
         return $this->hasMany(CashTransfer::class, 'rw_id');
+    }
+
+    public function dues(): HasMany
+    {
+        return $this->hasMany(Due::class, 'rw_id');
     }
 }
