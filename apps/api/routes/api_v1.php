@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\StoredFileDownloadController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -16,3 +17,7 @@ use Illuminate\Support\Facades\Route;
 |   Route::get('articles', [ArticleController::class, 'index'])->name('articles.index');
 |   Route::post('kk-claims', [KkClaimController::class, 'store'])->name('kk-claims.store');
 */
+
+Route::get('stored-files/{storedFile}/download', StoredFileDownloadController::class)
+    ->middleware('auth:sanctum')
+    ->name('stored-files.download');

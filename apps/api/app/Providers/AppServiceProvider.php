@@ -2,8 +2,11 @@
 
 namespace App\Providers;
 
+use App\Models\StoredFile;
+use App\Policies\StoredFilePolicy;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -28,5 +31,8 @@ class AppServiceProvider extends ServiceProvider
         //   diblokir agar data warga dan keuangan tidak terhapus tanpa sengaja.
         Model::shouldBeStrict(! $this->app->isProduction());
         DB::prohibitDestructiveCommands($this->app->isProduction());
+
+        // Unduhan file privat: policy default-deny sampai aturan Phase 1C tersedia.
+        Gate::policy(StoredFile::class, StoredFilePolicy::class);
     }
 }

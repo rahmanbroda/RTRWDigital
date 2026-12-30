@@ -85,6 +85,9 @@ API kustom dibuat. Klien frontend (`ApiError`) sudah menangani kedua bentuk.
   `XSRF-TOKEN` tersedia sebelum request POST.
 - Otorisasi per endpoint: Laravel Policy/Gate (role + scope RT/RW + kepemilikan).
   Frontend hanya menyembunyikan menu (UX); bukan kontrol keamanan.
+- Endpoint unduh file privat Phase 1B: `GET /api/v1/stored-files/{id}/download`
+  (`auth:sanctum`; `StoredFilePolicy` masih default-deny sampai aturan Phase 1C tersedia —
+  tanpa sesi 401, terautentikasi belum berwenang 403; tidak ada URL publik langsung).
 - Rate limit: login 5 percobaan gagal / 15 menit per akun (+ IP bila perlu), endpoint
   sensitif lain (register, upload, ekspor) dibatasi saat implementasinya dibuat.
 
