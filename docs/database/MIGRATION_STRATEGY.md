@@ -1,6 +1,6 @@
 # MIGRATION STRATEGY — DARI schema_mysql_v1.5.sql KE LARAVEL MIGRATIONS
 
-**Status (disinkronkan setelah 1A.3e — 29 Desember 2026):** Grup 01 `region_population` ✅ selesai (Phase 1A.1, PR #2); Grup 02 `auth_organization` ✅ tuntas (Phase 1A.2.1 PR #3 + Phase 1A.2.2 PR #4) — lihat §7, §9, §10; Grup 03 `files_system` ✅ **selesai** — `stored_files` (1A.3a, PR #6), FK file tertunda (1A.3b, PR #7), `settings` (1A.3c, PR #8), `audit_logs` (1A.3d, PR #9) merged; `notifications` (1A.3e — keputusan U-06 disetujui Product Owner, branch `feat/phase-1a.3e-notifications`, menunggu review PR) — lihat §11; Grup 04 `cash_accounts_due_types` ✅ selesai (1A.4a PR #10 + 1A.4b PR #11); Grup 05 `cash_transfer_entries` ✅ selesai (1A.4c PR #12 + 1A.4d PR #13, termasuk FK sirkular transfer↔entry); Grup 06 `dues_payments_credit` ⏳ belum dimulai. Lihat §11–§12. Catatan: migration Phase 1A.3–1A.4d sudah merged ke `main` (1A.3e menunggu review) tetapi **belum diterapkan** pada DB development `rt_rw_digital` (`php artisan migrate` aditif = langkah operasional tertunda).
+**Status (disinkronkan 30 Desember 2026):** Grup 01 `region_population` ✅ selesai (Phase 1A.1, PR #2); Grup 02 `auth_organization` ✅ tuntas (Phase 1A.2.1 PR #3 + Phase 1A.2.2 PR #4) — lihat §7, §9, §10; Grup 03 `files_system` ✅ **selesai dan seluruhnya merged** — `stored_files` (1A.3a, PR #6), FK file tertunda (1A.3b, PR #7), `settings` (1A.3c, PR #8), `audit_logs` (1A.3d, PR #9), `notifications` (**1A.3e, merged via PR #15**, merge commit `55f3834cc985ca53ed932c9183c01284e7c31029`) — lihat §11; Grup 04 `cash_accounts_due_types` ✅ selesai (1A.4a PR #10 + 1A.4b PR #11); Grup 05 `cash_transfer_entries` ✅ selesai (1A.4c PR #12 + 1A.4d PR #13, termasuk FK sirkular transfer↔entry); Grup 06 `dues_payments_credit` 🟡 **sedang berjalan** — `dues` dibuat di Phase 1A.5a dan berada pada **PR #16 (open, belum merged)**; lima tabel lainnya (`payments`, `payment_logs`, `payment_allocations`, `household_credit_ledger`, `credit_allocations`) belum dibuat (rencana 1A.5b–1A.5d). Lihat §11–§13. Catatan: migration Phase 1A.3–1A.4d + 1A.3e sudah merged ke `main` tetapi **belum diterapkan** pada DB development `rt_rw_digital`; migration 1A.5a juga belum diterapkan (`php artisan migrate` aditif = langkah operasional tertunda).
 **Sumber kebenaran:** `schema_mysql_v1.5.sql` (87 tabel) — jangan menyimpang tanpa ADR.
 
 ## 1. Prinsip
@@ -59,17 +59,18 @@ Keputusan pemilik produk atas temuan F-02 — wajib dipatuhi saat seeder dibuat 
    (+ FK sirkular households.head_resident_id → residents via migration terpisah; resident_documents.resident_event_id)
 02 auth_organization ✅ TERIMPLEMENTASI & MERGED: roles, users (v1.5), user_roles (Phase 1A.2.1 — PR #3);
    kk_claims, organization_positions, officer_terms (Phase 1A.2.2 — PR #4). Grup 02 TUNTAS.
-03 files_system ✅ SELESAI: stored_files ✅ (1A.3a — PR #6), settings ✅ (1A.3c — PR #8), audit_logs ✅
-   (1A.3d — PR #9), notifications ✅ (1A.3e — U-06 disetujui PO; branch feat/phase-1a.3e-notifications);
-   FK file tertunda ✅ (1A.3b — PR #7: fk_rws_logo_file, fk_resident_documents_file, fk_officer_terms_photo)
+03 files_system ✅ SELESAI & MERGED: stored_files ✅ (1A.3a — PR #6), settings ✅ (1A.3c — PR #8), audit_logs ✅
+   (1A.3d — PR #9), notifications ✅ (1A.3e — PR #15); FK file tertunda ✅ (1A.3b — PR #7: fk_rws_logo_file,
+   fk_resident_documents_file, fk_officer_terms_photo)
 04 cash_accounts_due_types ✅ SELESAI (1A.4a — PR #10: cash_accounts, cash_categories; 1A.4b — PR #11:
    due_types, due_type_rt_targets, due_type_household_targets, due_type_cash_accounts)
 05 cash_transfer_entries ✅ SELESAI (1A.4c — PR #12: cash_transfers, cash_entries, cash_transfer_logs
    + FK sirkular fk_cash_transfers_source_entry/fk_cash_transfers_destination_entry; 1A.4d — PR #13:
    cash_period_closings,
    cash_reports, cash_report_lines (+ FK sirkular transfer↔entry)
-06 dues_payments_credit ⏳ BELUM DIMULAI: dues, payments, payment_allocations, payment_logs,
-   household_credit_ledger, credit_allocations
+06 dues_payments_credit 🟡 SEDANG BERJALAN: dues ✅ dibuat di Phase 1A.5a (PR #16 — OPEN, belum merged);
+   payments & payment_logs (Phase 1A.5b), payment_allocations (Phase 1A.5c),
+   household_credit_ledger & credit_allocations (Phase 1A.5d) — BELUM DIBUAT
 07 letters: letter_types, letter_type_attachments, letter_templates, letter_number_sequences,
    letter_requests, letter_revisions, letter_attachments, letter_approvals,
    letter_issued_documents, letter_logs
@@ -275,7 +276,7 @@ Tabel `stored_files`, `settings`, dan `audit_logs` dibuat di Phase 1A.3a/1A.3c/1
 
 ## 11. Status Implementasi Phase 1A.3 (Grup 03 — Files & System; Selesai 1A.3a–1A.3e)
 
-**Grup 03 `files_system` — selesai: 1A.3a–1A.3d selesai & merged (PR #6–#9); 1A.3e `notifications` diimplementasikan setelah keputusan Product Owner U-06 disetujui (branch `feat/phase-1a.3e-notifications`, menunggu review PR). Seluruh tabel grup 03 sudah diimplementasikan — grup 03 tuntas di level skema.**
+**Grup 03 `files_system` — selesai dan seluruhnya merged ke `main`: 1A.3a–1A.3d (PR #6–#9) dan 1A.3e `notifications` (PR #15, merge commit `55f3834cc985ca53ed932c9183c01284e7c31029`) setelah keputusan Product Owner U-06 disetujui. Seluruh tabel grup 03 sudah diimplementasikan dan menjadi bagian `main` — grup 03 tuntas di level skema.**
 
 | Sub-fase | PR | Merge commit | Migration | Tabel / objek |
 |---|---|---|---|---|
@@ -283,19 +284,19 @@ Tabel `stored_files`, `settings`, dan `audit_logs` dibuat di Phase 1A.3a/1A.3c/1
 | 1A.3b Deferred File FKs | #7 | `826db0a685d1a2758324e22f2fa6f534242dacfe` | `2026_12_27_300002_add_stored_files_foreign_keys_to_existing_tables` | `fk_rws_logo_file` (SET NULL), `fk_resident_documents_file` (RESTRICT), `fk_officer_terms_photo` (SET NULL) |
 | 1A.3c Settings | #8 | `3edeb840f8ac4b385f4606d3f577bc7b26938653` | `2026_12_28_300001_create_settings_table` | `settings` + model `Setting` |
 | 1A.3d Audit Logs | #9 | `a8a2e3f25ace393ca1aa248645acc065731fd114` | `2026_12_28_300003_create_audit_logs_table` | `audit_logs` + model `AuditLog` |
-| 1A.3e Notifications | — (menunggu review) | — | `2026_12_28_300004_create_notifications_table` | `notifications` + model `Notification` |
+| 1A.3e Notifications | #15 | `55f3834cc985ca53ed932c9183c01284e7c31029` | `2026_12_28_300004_create_notifications_table` | `notifications` + model `Notification` |
 
 - **1A.3a**: `stored_files` sesuai baseline — InnoDB, `utf8mb4_unicode_ci`, unique `uq_stored_files_path` (disk, storage_path), CHECK `chk_stored_files_classification` (public/internal/personal/sensitive), `sha256_hash` BINARY(32); `uploaded_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP & `deleted_at` nullable = pengecualian §4 terdokumentasi. Model `StoredFile`: `$timestamps = false`, SoftDeletes, FK `fk_stored_files_uploader` (SET NULL), relasi `uploader()`.
 - **1A.3b**: tiga FK tertunda (§7/§10) terpasang via `Schema::table` (pola §2) + index pendukung; relasi aditif pada `Rw`/`ResidentDocument`/`OfficerTerm`/`StoredFile` (`logoFile()`, `file()`, `photoFile()`, `rwLogos()`, `residentDocuments()`, `officerPhotos()`).
 - **1A.3c**: F-04/§2.1 dipatuhi — `settings` tidak menyimpan rahasia; `is_secret` hanya metadata; tidak ada `SettingSeeder`/key default. Model `Setting`: cast `is_secret` boolean, tanpa cast `setting_value`/`value_type`, relasi `updatedBy()`; balik `User::settingsUpdated()`.
 - **1A.3d**: `audit_logs` — `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP (tanpa `updated_at`, tanpa ON UPDATE); `ip_address` VARBINARY(16); FK `fk_audit_rw`/`fk_audit_rt`/`fk_audit_user` (SET NULL); index `idx_audit_user_time`, `idx_audit_entity`, `idx_audit_scope_time`. Model `AuditLog`: `UPDATED_AT = null`, cast JSON `before_data`/`after_data`, menyembunyikan `before_data`, `after_data`, `ip_address`, `user_agent` dari serialisasi; relasi `rw()`, `rt()`, `user()`; balik `auditLogs()` pada `Rw`/`Rt`/`User`. Privasi mengikuti Database Design §10.3 — sanitasi data before/after adalah tanggung jawab Audit Writer/Service fase berikutnya.
-- **1A.3e — Notifications (keputusan Product Owner U-06 disetujui):** `notifications` sesuai baseline — 10 kolom (`notification_type` VARCHAR(50), `title` VARCHAR(180), `message` TEXT, `target_type` VARCHAR(80) NULL, `target_id` BIGINT UNSIGNED NULL tanpa FK, `priority` VARCHAR(15) DEFAULT 'normal', `read_at` DATETIME NULL; `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP per §4, tanpa `updated_at`); index `idx_notifications_user_read` (user_id, read_at, created_at); FK `fk_notifications_user` (user_id → users.id, ON DELETE RESTRICT); CHECK `chk_notifications_priority` ∈ low/normal/high/urgent. Model `Notification`: `UPDATED_AT = null`, cast `read_at`/`created_at` datetime, `$fillable` eksplisit, relasi `user()` + balik `User::notifications()` — model domain Eloquent, bukan pengganti facade/trait Laravel Notification. **Keputusan U-06:** kanal MVP in-app; satu baris per penerima; jenis awal `sos.created` & `dcc.finding_created`; penerima SOS pengurus aktif RT asal + pengurus RW, DCC pengurus aktif RT terkait; prioritas SOS `urgent`, DCC `normal`; status via `read_at` (membuka daftar tidak otomatis menandai terbaca); polling dashboard maks 30 dtk; SOS langsung setelah transaksi berhasil; DCC boleh Laravel database queue; tanpa auto-delete sebelum kebijakan retensi U-11; WhatsApp/SMS/email/push/WebSocket/SSE di luar MVP. **Test:** `NotificationsSchemaTest` (10), `NotificationModelTest` (7), `NotificationsIntegrityTest` (10) — 27 test / 155 assertion; full suite 521 tes / 4742 assertion. Dispatcher/pengiriman, polling, queue worker, dan API notifikasi tetap pekerjaan fase berikutnya.
+- **1A.3e — Notifications (merged ke `main` melalui PR #15, merge commit `55f3834cc985ca53ed932c9183c01284e7c31029`; keputusan Product Owner U-06 disetujui):** `notifications` sesuai baseline — 10 kolom (`notification_type` VARCHAR(50), `title` VARCHAR(180), `message` TEXT, `target_type` VARCHAR(80) NULL, `target_id` BIGINT UNSIGNED NULL tanpa FK, `priority` VARCHAR(15) DEFAULT 'normal', `read_at` DATETIME NULL; `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP per §4, tanpa `updated_at`); index `idx_notifications_user_read` (user_id, read_at, created_at); FK `fk_notifications_user` (user_id → users.id, ON DELETE RESTRICT); CHECK `chk_notifications_priority` ∈ low/normal/high/urgent. Model `Notification`: `UPDATED_AT = null`, cast `read_at`/`created_at` datetime, `$fillable` eksplisit, relasi `user()` + balik `User::notifications()` — model domain Eloquent, bukan pengganti facade/trait Laravel Notification. **Keputusan U-06:** kanal MVP in-app; satu baris per penerima; jenis awal `sos.created` & `dcc.finding_created`; penerima SOS pengurus aktif RT asal + pengurus RW, DCC pengurus aktif RT terkait; prioritas SOS `urgent`, DCC `normal`; status via `read_at`; polling dashboard maks 30 dtk; SOS langsung setelah transaksi berhasil; DCC boleh Laravel database queue; tanpa auto-delete sebelum kebijakan retensi U-11; WhatsApp/SMS/email/push/WebSocket/SSE di luar MVP. **Test:** `NotificationsSchemaTest` (10), `NotificationModelTest` (7), `NotificationsIntegrityTest` (10) — 27 test / 155 assertion; full suite 521 tes / 4742 assertion. Dispatcher/pengiriman, polling, queue worker, dan API notifikasi tetap pekerjaan fase berikutnya.
 - **Test (kondisi terkini, MySQL `rt_rw_digital_test`, safety guard §8 aktif):** `StoredFilesSchemaTest` (14), `StoredFileModelTest` (8), `StoredFileIntegrityTest` (12), `StoredFilesMigrationTest` (4); `SettingsSchemaTest` (11), `SettingModelTest` (5), `SettingIntegrityTest` (6); `AuditLogsSchemaTest` (13), `AuditLogModelTest` (9), `AuditLogIntegrityTest` (11); `NotificationsSchemaTest` (10), `NotificationModelTest` (7), `NotificationsIntegrityTest` (10).
 - **DB dev:** migration 1A.3 belum diterapkan pada `rt_rw_digital` (`php artisan migrate` aditif = langkah operasional tertunda); tidak ada `migrate:fresh`/`db:wipe`/rollback di dev.
 
 ## 12. Status Implementasi Phase 1A.4 (Grup 04 & 05 — Cash Schema)
 
-**Grup 04 `cash_accounts_due_types` ✅ selesai (PR #10–#11, merged ke `main`). Grup 05 `cash_transfer_entries` ✅ selesai (PR #12–#13, merged ke `main`, termasuk FK sirkular transfer↔entry). Grup 06 `dues_payments_credit` belum dimulai.**
+**Grup 04 `cash_accounts_due_types` ✅ selesai (PR #10–#11, merged ke `main`). Grup 05 `cash_transfer_entries` ✅ selesai (PR #12–#13, merged ke `main`, termasuk FK sirkular transfer↔entry). Grup 06 `dues_payments_credit` 🟡 sedang berjalan — `dues` dibuat di Phase 1A.5a pada PR #16 (open, belum merged); lima tabel sisanya belum dibuat (lihat §13).**
 
 | Sub-fase | PR | Merge commit | Migration | Tabel |
 |---|---|---|---|---|

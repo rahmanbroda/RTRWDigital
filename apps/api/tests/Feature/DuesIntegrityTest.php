@@ -236,12 +236,17 @@ class DuesIntegrityTest extends TestCase
     /** RW yang masih memiliki dues tidak dapat dihapus */
     public function test_rw_with_existing_dues_cannot_be_deleted(): void
     {
-        $rw = $this->makeRw('DUE-D1');
-        $dueType = $this->makeDueType($rw, 'IUR-DUE-D1');
-        $household = $this->makeHousehold($rw, 'H-DUE-D1');
+        // $rwForDue: RW yang akan dihapus dan menjadi dues.rw_id
+        $rwForDue = $this->makeRw('DUE-D1-FKTEST');
+        // $rwForParents: RW yang menjadi parent DueType dan Household (tidak ikut delete)
+        $rwForParents = $this->makeRw('DUE-D2-FKTEST');
 
-        Due::create([
-            'rw_id' => $rw->id,
+        $dueType = $this->makeDueType($rwForParents, 'IUR-DUE-D1-FKTEST');
+        $household = $this->makeHousehold($rwForParents, 'H-DUE-D1-FKTEST');
+
+        // Due dengan rw_id dari $rwForDue, tapi due_type dan household dari $rwForParents
+        $due = Due::create([
+            'rw_id' => $rwForDue->id,
             'due_type_id' => $dueType->id,
             'household_id' => $household->id,
             'period_key' => '2027-01',
@@ -251,7 +256,8 @@ class DuesIntegrityTest extends TestCase
             'status' => 'unpaid',
         ]);
 
-        $this->assertDeleteRejected('rws', $rw->id, 'fk_due_types_rw');
+        // Penghapusan $rwForDue harus DITOLAK oleh fk_dues_rw (isolasi constraint)
+        $this->assertDeleteRejected('rws', $rwForDue->id, 'fk_dues_rw');
     }
 
     /** DueType yang masih memiliki dues tidak dapat dihapus */
