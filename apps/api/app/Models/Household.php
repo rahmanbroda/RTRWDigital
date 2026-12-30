@@ -105,4 +105,9 @@ class Household extends Model
     {
         return $this->hasMany(Due::class, 'household_id');
     }
+
+    public function creditLedgerEntries(): HasMany
+    {
+        return $this->hasMany(HouseholdCreditLedger::class, 'household_id');
+    }
 }

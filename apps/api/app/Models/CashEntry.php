@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * Journal entry buku kas (tabel `cash_entries`) — Phase 1A.4c.
@@ -104,5 +105,10 @@ class CashEntry extends Model
     public function reversals(): HasMany
     {
         return $this->hasMany(CashEntry::class, 'reversal_of_id');
+    }
+
+    public function creditLedgerEntry(): HasOne
+    {
+        return $this->hasOne(HouseholdCreditLedger::class, 'cash_entry_id');
     }
 }

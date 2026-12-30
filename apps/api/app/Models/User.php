@@ -185,4 +185,14 @@ class User extends Authenticatable
     {
         return $this->hasMany(Notification::class, 'user_id');
     }
+
+    public function paymentAllocationsCreated(): HasMany
+    {
+        return $this->hasMany(PaymentAllocation::class, 'created_by');
+    }
+
+    public function creditLedgerEntriesCreated(): HasMany
+    {
+        return $this->hasMany(HouseholdCreditLedger::class, 'created_by');
+    }
 }
