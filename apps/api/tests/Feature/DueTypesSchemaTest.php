@@ -54,8 +54,8 @@ class DueTypesSchemaTest extends TestCase
         $this->assertTrue(Schema::hasTable('cash_period_closings'), 'Tabel cash_period_closings harus tersedia mulai Phase 1A.4d.');
         $this->assertTrue(Schema::hasTable('cash_reports'), 'Tabel cash_reports harus tersedia mulai Phase 1A.4d.');
         $this->assertTrue(Schema::hasTable('cash_report_lines'), 'Tabel cash_report_lines harus tersedia mulai Phase 1A.4d.');
-        $this->assertFalse(Schema::hasTable('dues'), 'Tabel dues belum boleh dibuat pada Phase 1A.4d.');
-        $this->assertFalse(Schema::hasTable('payments'), 'Tabel payments belum boleh dibuat pada Phase 1A.4d.');
+        $this->assertTrue(Schema::hasTable('dues'), 'Tabel dues harus tersedia mulai Phase 1A.5a.');
+        $this->assertFalse(Schema::hasTable('payments'), 'Tabel payments belum boleh dibuat pada Phase 1A.5a.');
         $this->assertFalse(Schema::hasTable('payment_allocations'), 'Tabel payment_allocations belum boleh dibuat pada Phase 1A.4d.');
         $this->assertFalse(Schema::hasTable('payment_logs'), 'Tabel payment_logs belum boleh dibuat pada Phase 1A.4d.');
         $this->assertFalse(Schema::hasTable('household_credit_ledger'), 'Tabel household_credit_ledger belum boleh dibuat pada Phase 1A.4d.');

@@ -43,8 +43,8 @@ class CashPeriodReportsSchemaTest extends TestCase
         // Kelompok 06 (dues, payments, payment_allocations, payment_logs,
         // household_credit_ledger, credit_allocations) belum diimplementasikan
         // pada subfase ini.
-        $this->assertFalse(Schema::hasTable('dues'), 'Tabel dues belum boleh dibuat pada Phase 1A.4d.');
-        $this->assertFalse(Schema::hasTable('payments'), 'Tabel payments belum boleh dibuat pada Phase 1A.4d.');
+        $this->assertTrue(Schema::hasTable('dues'), 'Tabel dues harus tersedia mulai Phase 1A.5a.');
+        $this->assertFalse(Schema::hasTable('payments'), 'Tabel payments belum boleh dibuat pada Phase 1A.5a.');
         $this->assertFalse(Schema::hasTable('payment_allocations'), 'Tabel payment_allocations belum boleh dibuat pada Phase 1A.4d.');
         $this->assertFalse(Schema::hasTable('payment_logs'), 'Tabel payment_logs belum boleh dibuat pada Phase 1A.4d.');
         $this->assertFalse(Schema::hasTable('household_credit_ledger'), 'Tabel household_credit_ledger belum boleh dibuat pada Phase 1A.4d.');
