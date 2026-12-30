@@ -19,7 +19,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * - Relasi: `rw()`, `creator()` (belongsTo User via `created_by`, FK ON
  *   DELETE SET NULL), `rtTargets()` (hasMany DueTypeRtTarget),
  *   `householdTargets()` (hasMany DueTypeHouseholdTarget),
- *   `cashAccountTargets()` (hasMany DueTypeCashAccount).
+ *   `cashAccountTargets()` (hasMany DueTypeCashAccount), `dues()` (hasMany
+ *   Due via `due_type_id`, FK ON DELETE RESTRICT — Phase 1A.5a, aditif).
  * - Aturan bisnis lintas tabel (kesesuaian target_mode dengan isi tabel
  *   target, billing_type dengan frequency, starts_on dengan ends_on, target
  *   dengan status aktif warga, kewenangan pengguna per scope RT/RW) bukan
@@ -85,5 +86,10 @@ class DueType extends Model
     public function cashAccountTargets(): HasMany
     {
         return $this->hasMany(DueTypeCashAccount::class, 'due_type_id');
+    }
+
+    public function dues(): HasMany
+    {
+        return $this->hasMany(Due::class, 'due_type_id');
     }
 }

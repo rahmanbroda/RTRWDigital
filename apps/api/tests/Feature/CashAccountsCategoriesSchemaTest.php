@@ -42,8 +42,9 @@ class CashAccountsCategoriesSchemaTest extends TestCase
         // dibuat" untuk tabel-tabel tersebut diperbarui menjadi tersedia.
         // Phase 1A.4c menambahkan tiga tabel cash transfers & entries;
         // assertion "belum dibuat" untuk tabel-tabel tersebut diperbarui
-        // menjadi tersedia. Tabel kelompok 05 sisanya & kelompok 06+ tetap
-        // belum dibuat pada subfase ini.
+        // menjadi tersedia. Phase 1A.5a menambahkan `dues` (grup 06); lima
+        // tabel lain grup 06 belum tersedia pada subfase ini (rencana
+        // Phase 1A.5b-1A.5d).
         $this->assertTrue(Schema::hasTable('due_types'), 'Tabel due_types harus tersedia mulai Phase 1A.4b.');
         $this->assertTrue(Schema::hasTable('due_type_rt_targets'), 'Tabel due_type_rt_targets harus tersedia mulai Phase 1A.4b.');
         $this->assertTrue(Schema::hasTable('due_type_household_targets'), 'Tabel due_type_household_targets harus tersedia mulai Phase 1A.4b.');
@@ -53,17 +54,17 @@ class CashAccountsCategoriesSchemaTest extends TestCase
         $this->assertTrue(Schema::hasTable('cash_transfer_logs'), 'Tabel cash_transfer_logs harus tersedia mulai Phase 1A.4c.');
         // Phase 1A.4d menambahkan tiga tabel cash period closings & reports;
         // assertion "belum dibuat" untuk tabel-tabel tersebut diperbarui
-        // menjadi tersedia. Tabel kelompok 06 tetap belum dibuat pada
-        // subfase ini.
+        // menjadi tersedia. Phase 1A.5a menambahkan tabel dues (grup 06);
+        // lima tabel grup 06 lainnya belum tersedia pada subfase ini.
         $this->assertTrue(Schema::hasTable('cash_period_closings'), 'Tabel cash_period_closings harus tersedia mulai Phase 1A.4d.');
         $this->assertTrue(Schema::hasTable('cash_reports'), 'Tabel cash_reports harus tersedia mulai Phase 1A.4d.');
         $this->assertTrue(Schema::hasTable('cash_report_lines'), 'Tabel cash_report_lines harus tersedia mulai Phase 1A.4d.');
-        $this->assertFalse(Schema::hasTable('dues'), 'Tabel dues belum boleh dibuat pada Phase 1A.4d.');
-        $this->assertFalse(Schema::hasTable('payments'), 'Tabel payments belum boleh dibuat pada Phase 1A.4d.');
-        $this->assertFalse(Schema::hasTable('payment_allocations'), 'Tabel payment_allocations belum boleh dibuat pada Phase 1A.4d.');
-        $this->assertFalse(Schema::hasTable('payment_logs'), 'Tabel payment_logs belum boleh dibuat pada Phase 1A.4d.');
-        $this->assertFalse(Schema::hasTable('household_credit_ledger'), 'Tabel household_credit_ledger belum boleh dibuat pada Phase 1A.4d.');
-        $this->assertFalse(Schema::hasTable('credit_allocations'), 'Tabel credit_allocations belum boleh dibuat pada Phase 1A.4d.');
+        $this->assertTrue(Schema::hasTable('dues'), 'Tabel dues harus tersedia mulai Phase 1A.5a.');
+        $this->assertFalse(Schema::hasTable('payments'), 'Tabel payments belum tersedia pada Phase 1A.5a (direncanakan Phase 1A.5b).');
+        $this->assertFalse(Schema::hasTable('payment_allocations'), 'Tabel payment_allocations belum tersedia pada Phase 1A.5a (direncanakan Phase 1A.5c).');
+        $this->assertFalse(Schema::hasTable('payment_logs'), 'Tabel payment_logs belum tersedia pada Phase 1A.5a (direncanakan Phase 1A.5b).');
+        $this->assertFalse(Schema::hasTable('household_credit_ledger'), 'Tabel household_credit_ledger belum tersedia pada Phase 1A.5a (direncanakan Phase 1A.5d).');
+        $this->assertFalse(Schema::hasTable('credit_allocations'), 'Tabel credit_allocations belum tersedia pada Phase 1A.5a (direncanakan Phase 1A.5d).');
     }
 
     public function test_cash_accounts_column_list_matches_schema_v15_exactly_and_in_order(): void
