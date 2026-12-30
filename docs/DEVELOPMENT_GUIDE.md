@@ -19,6 +19,11 @@ Cek otomatis dari root repo:
 php scripts/check-env.php
 ```
 
+> **Catatan Phase 1B:** ekstensi PHP `intl` (`Normalizer`) wajib tersedia untuk normalisasi
+> NFKC identitas di `IdentityCipher`; tanpa `intl` atau bila normalisasi gagal, HMAC ditolak
+> fail-closed. `IDENTITY_ENCRYPTION_KEY` dan `IDENTITY_HMAC_KEY` wajib berbeda materialnya dari
+> `APP_KEY` (dibandingkan setelah decoding, termasuk format `base64:` Laravel) dan satu sama lain.
+
 Semua baris harus `OK` sebelum Phase 1 dimulai. Kondisi mesin ini saat ini: **22/22 OK** —
 MySQL 8.4.13, database `rt_rw_digital` terhubung, migrasi tabel framework sudah dijalankan.
 `check-env.php` menjalankan perintah sungguhan (Composer, Node ≥ 20.9, npm, Git), lalu memvalidasi

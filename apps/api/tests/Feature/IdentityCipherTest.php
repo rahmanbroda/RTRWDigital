@@ -29,6 +29,7 @@ class IdentityCipherTest extends TestCase
         $this->hmacKey = bin2hex(random_bytes(32));
 
         config([
+            'app.key' => 'base64:'.base64_encode(random_bytes(32)),
             'identity.encryption_key' => $this->encryptionKey,
             'identity.hmac_key' => $this->hmacKey,
             'identity.key_version' => 1,
@@ -148,6 +149,7 @@ class IdentityCipherTest extends TestCase
             'encryption key too short' => ['short-key', $this->hmacKey],
             'hmac key too short' => [$this->encryptionKey, 'short-key'],
             'identical keys' => [$this->encryptionKey, $this->encryptionKey],
+            'identical keys in different encodings' => [$this->encryptionKey, base64_encode((string) hex2bin($this->encryptionKey))],
         ];
 
         foreach ($cases as $label => [$encryptionKey, $hmacKey]) {
@@ -159,6 +161,77 @@ class IdentityCipherTest extends TestCase
                 $this->assertStringNotContainsString($this->hmacKey, $e->getMessage());
             }
         }
+    }
+
+    public function test_identity_keys_equal_to_app_key_are_rejected_across_encodings(): void
+    {
+        Log::spy();
+
+        $appKeyMaterial = random_bytes(32);
+        $otherMaterial = random_bytes(32);
+        $otherKey = bin2hex($otherMaterial);
+
+        $cases = [
+            'APP_KEY base64: vs encryption key hex' => [
+                'base64:'.base64_encode($appKeyMaterial),
+                bin2hex($appKeyMaterial),
+                $otherKey,
+                'IDENTITY_ENCRYPTION_KEY',
+            ],
+            'APP_KEY base64: vs HMAC key base64' => [
+                'base64:'.base64_encode($appKeyMaterial),
+                $otherKey,
+                base64_encode($appKeyMaterial),
+                'IDENTITY_HMAC_KEY',
+            ],
+            'APP_KEY raw vs encryption key base64:' => [
+                $appKeyMaterial,
+                'base64:'.base64_encode($appKeyMaterial),
+                $otherKey,
+                'IDENTITY_ENCRYPTION_KEY',
+            ],
+            'APP_KEY raw vs HMAC key hex' => [
+                $appKeyMaterial,
+                $otherKey,
+                bin2hex($appKeyMaterial),
+                'IDENTITY_HMAC_KEY',
+            ],
+            'APP_KEY raw vs encryption key raw' => [
+                $appKeyMaterial,
+                $appKeyMaterial,
+                $otherKey,
+                'IDENTITY_ENCRYPTION_KEY',
+            ],
+            'APP_KEY raw vs HMAC key raw' => [
+                $appKeyMaterial,
+                $otherKey,
+                $appKeyMaterial,
+                'IDENTITY_HMAC_KEY',
+            ],
+        ];
+
+        foreach ($cases as $label => [$appKey, $encryptionKey, $hmacKey, $expectedKeyName]) {
+            config(['app.key' => $appKey]);
+
+            try {
+                new IdentityCipher($encryptionKey, $hmacKey);
+                $this->fail("Kunci identitas harus ditolak bila sama dengan APP_KEY: {$label}.");
+            } catch (RuntimeException $e) {
+                $this->assertStringContainsString($expectedKeyName, $e->getMessage(), $label);
+                $this->assertStringNotContainsString(bin2hex($appKeyMaterial), $e->getMessage(), $label);
+                $this->assertStringNotContainsString(base64_encode($appKeyMaterial), $e->getMessage(), $label);
+                $this->assertStringNotContainsString($appKey, $e->getMessage(), $label);
+            }
+        }
+
+        config(['app.key' => 'base64:'.base64_encode($otherMaterial)]);
+        $validCipher = new IdentityCipher($this->encryptionKey, $this->hmacKey);
+        $this->assertSame(32, strlen($validCipher->hmac('3201010101010001')));
+
+        Log::shouldNotHaveReceived('warning');
+        Log::shouldNotHaveReceived('error');
+        Log::shouldNotHaveReceived('info');
+        Log::shouldNotHaveReceived('debug');
     }
 
     public function test_missing_config_from_environment_throws_without_leaking_values(): void
@@ -217,6 +290,46 @@ class IdentityCipherTest extends TestCase
         $this->assertSame($this->cipher->hmac('AbCdEf'), $this->cipher->hmac('  abcdef '), 'HMAC harus case-insensitive setelah normalisasi.');
         $this->assertNotSame($canonical, $this->cipher->hmac('3201010101010002'));
         $this->assertNotSame($canonical, hash('sha256', '3201010101010001', true), 'Blind index tidak boleh berupa hash tanpa kunci.');
+    }
+
+    public function test_hmac_applies_nfkc_to_unicode_fullwidth_digits(): void
+    {
+        $ascii = '3201010101010001';
+        $fullwidthDigits = '３２０１０１０１０１０１０００１';
+        $fullwidthMixed = '　３２０１－０１０１．０１０１　０００１　';
+
+        $this->assertNotSame($ascii, $fullwidthDigits);
+        $this->assertSame(
+            $this->cipher->hmac($ascii),
+            $this->cipher->hmac($fullwidthDigits),
+            'Angka full-width setelah NFKC harus menghasilkan HMAC yang sama dengan ASCII.',
+        );
+        $this->assertSame(
+            $this->cipher->hmac($ascii),
+            $this->cipher->hmac($fullwidthMixed),
+            'Spasi/pemisah full-width harus dinormalisasi konsisten dengan ASCII.',
+        );
+    }
+
+    public function test_hmac_fails_closed_when_nfkc_normalization_fails(): void
+    {
+        Log::spy();
+
+        $invalidUtf8 = "3201\xFF010101010001";
+
+        try {
+            $this->cipher->hmac($invalidUtf8);
+            $this->fail('Normalisasi NFKC yang gagal harus ditolak fail-closed.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('Normalisasi', $e->getMessage());
+            $this->assertStringNotContainsString($invalidUtf8, $e->getMessage());
+            $this->assertStringNotContainsString('3201', $e->getMessage());
+        }
+
+        Log::shouldNotHaveReceived('warning');
+        Log::shouldNotHaveReceived('error');
+        Log::shouldNotHaveReceived('info');
+        Log::shouldNotHaveReceived('debug');
     }
 
     public function test_hmac_blind_index_detects_duplicates_while_ciphertext_stays_randomized(): void

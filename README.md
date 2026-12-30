@@ -11,7 +11,7 @@ UMKM, kegiatan, ronda, aduan, SOS, pemeriksaan konsistensi data (DCC), dan bantu
 
 | Lapisan | Teknologi |
 |---|---|
-| Backend | Laravel 13 (PHP 8.3+), REST API `/api/v1`, Laravel Sanctum (cookie/session SPA) |
+| Backend | Laravel 13 (PHP 8.3+, wajib ekstensi `intl`), REST API `/api/v1`, Laravel Sanctum (cookie/session SPA) |
 | Frontend | Next.js 16 (App Router, TypeScript, **static export**), Tailwind CSS v4, shadcn/ui, Lucide |
 | Database | MySQL 8.0.16+ (InnoDB, utf8mb4) — satu-satunya database; MariaDB tidak didukung (ADR-0002) |
 | Deployment | LAMP/LEMP tanpa Node.js runtime di server |

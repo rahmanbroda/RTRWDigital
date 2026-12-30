@@ -23,6 +23,9 @@ Server **tidak memerlukan Node.js**. Build frontend dilakukan di mesin developer
 - Linux (Ubuntu 22.04/24.04 LTS atau Debian 12), Apache ≥2.4 atau Nginx ≥1.18, PHP-FPM 8.3+,
   MySQL 8.0.16+ (atau 8.4 LTS).
 - Ekstensi PHP: `pdo_mysql, mbstring, xml, curl, zip, gd, fileinfo, openssl, bcmath, intl`.
+  `intl` wajib untuk normalisasi NFKC identitas (`IdentityCipher`); tanpa itu HMAC gagal-closed.
+  `IDENTITY_ENCRYPTION_KEY`/`IDENTITY_HMAC_KEY` wajib berbeda materialnya dari `APP_KEY`
+  (format `base64:` Laravel ditangani) dan satu sama lain.
 - `memory_limit ≥ 256M`, `upload_max_filesize ≥ 10M`, `post_max_size ≥ 10M`.
 - HTTPS (Let's Encrypt) wajib; `APP_URL` & `FRONTEND_URL` memakai `https://`.
 
