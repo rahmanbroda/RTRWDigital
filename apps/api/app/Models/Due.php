@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * Tagihan iuran (tabel `dues`) — Phase 1A.5a.
@@ -73,5 +74,15 @@ class Due extends Model
     public function household(): BelongsTo
     {
         return $this->belongsTo(Household::class, 'household_id');
+    }
+
+    public function paymentAllocations(): HasMany
+    {
+        return $this->hasMany(PaymentAllocation::class, 'due_id');
+    }
+
+    public function creditAllocations(): HasMany
+    {
+        return $this->hasMany(CreditAllocation::class, 'due_id');
     }
 }

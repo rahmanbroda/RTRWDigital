@@ -102,4 +102,9 @@ class CashAccount extends Model
     {
         return $this->hasMany(CashReport::class, 'cash_account_id');
     }
+
+    public function creditLedgerEntries(): HasMany
+    {
+        return $this->hasMany(HouseholdCreditLedger::class, 'cash_account_id');
+    }
 }

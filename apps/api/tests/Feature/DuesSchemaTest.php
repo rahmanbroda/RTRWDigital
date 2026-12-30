@@ -52,13 +52,15 @@ class DuesSchemaTest extends TestCase
         }
     }
 
-    public function test_group_six_tables_beyond_dues_are_not_created(): void
+    public function test_group_six_tables_beyond_dues_are_available(): void
     {
-        // Lima tabel grup 06 sisanya belum diimplementasikan pada Phase 1A.5a
-        // (rencana: 1A.5b payments + payment_logs, 1A.5c payment_allocations,
-        // 1A.5d household_credit_ledger + credit_allocations).
-        foreach (['payments', 'payment_allocations', 'payment_logs', 'household_credit_ledger', 'credit_allocations'] as $table) {
-            $this->assertFalse(Schema::hasTable($table), "Tabel {$table} belum boleh dibuat pada Phase 1A.5a.");
+        // Phase 1A.5b: `payments` dan `payment_logs` sudah tersedia.
+        $this->assertTrue(Schema::hasTable('payments'), 'Tabel payments harus tersedia mulai Phase 1A.5b.');
+        $this->assertTrue(Schema::hasTable('payment_logs'), 'Tabel payment_logs harus tersedia mulai Phase 1A.5b.');
+
+        // Phase 1A.5c-1A.5d melengkapi tiga tabel grup 06 lainnya.
+        foreach (['payment_allocations', 'household_credit_ledger', 'credit_allocations'] as $table) {
+            $this->assertTrue(Schema::hasTable($table), "Tabel {$table} harus tersedia setelah Phase 1A.5d.");
         }
     }
 
