@@ -66,6 +66,22 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Batas File Privat — Phase 1B
+    |--------------------------------------------------------------------------
+    |
+    | Default PRD 13.3: gambar JPG/PNG/WEBP maksimal 2 MB, PDF maksimal 5 MB.
+    | Slot surat dapat membatasi lebih ketat lewat argumen service.
+    |
+    */
+
+    'private_uploads' => [
+        'disk' => 'local',
+        'max_image_bytes' => (int) env('STORED_FILE_MAX_IMAGE_BYTES', 2 * 1024 * 1024),
+        'max_pdf_bytes' => (int) env('STORED_FILE_MAX_PDF_BYTES', 5 * 1024 * 1024),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Symbolic Links
     |--------------------------------------------------------------------------
     |
