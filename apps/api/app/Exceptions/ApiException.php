@@ -4,12 +4,17 @@ declare(strict_types=1);
 
 namespace App\Exceptions;
 
+use Illuminate\Contracts\Debug\ShouldntReport;
 use RuntimeException;
 
 /**
  * Kesalahan domain API yang dirender konsisten ke amplop ApiResponse::error().
+ *
+ * Tidak dilaporkan otomatis oleh exception handler agar stack trace (yang dapat
+ * memuat argumen sensitif seperti kata sandi/session ID) tidak masuk log;
+ * kegagalan penting dicatat eksplisit oleh service dengan konteks aman.
  */
-class ApiException extends RuntimeException
+class ApiException extends RuntimeException implements ShouldntReport
 {
     /**
      * @param  array<string, list<string>>  $errors

@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Models\CashAccount;
+use App\Models\CashReport;
 use App\Models\Resident;
+use App\Models\Role;
 use App\Models\StoredFile;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -127,6 +130,65 @@ class StoredFileDownloadTest extends TestCase
             $this->assignRole($user, $roleCode, $rw);
             $this->assertTrue(Gate::forUser($user)->allows('download', $file));
         }
+    }
+
+    public function test_published_public_rw_report_downloads_but_internal_report_forbids_warga(): void
+    {
+        $rw = $this->makeRw('RW-R');
+        $rt = $this->makeRt($rw, '01');
+        $warga = $this->makeHouseholdUser($rw, $rt);
+        $creator = $this->makeUser();
+        $ketuaRw = $this->makeUser();
+        $this->assignRole($ketuaRw, Role::CODE_KETUA_RW, $rw);
+        $ketuaRwOther = $this->makeUser();
+        $this->assignRole($ketuaRwOther, Role::CODE_KETUA_RW, $this->makeRw('RW-S'));
+
+        $account = CashAccount::create([
+            'rw_id' => $rw->getKey(),
+            'scope_type' => 'rw',
+            'rt_id' => null,
+            'account_code' => 'KAS-RW-R',
+            'account_name' => 'Kas RW R',
+            'is_active' => true,
+            'created_by' => $creator->getKey(),
+        ])->refresh();
+
+        [$publicFile, $publicBytes] = $this->makePdfStoredFile('public');
+        CashReport::create([
+            'cash_account_id' => $account->getKey(),
+            'period_start' => '2026-01-01',
+            'period_end' => '2026-01-31',
+            'report_status' => 'published',
+            'pdf_file_id' => $publicFile->getKey(),
+        ])->refresh();
+
+        $this->actingAsUser($warga, 'web');
+        $response = $this->get("/api/v1/stored-files/{$publicFile->getKey()}/download");
+        $response->assertOk();
+        $this->assertSame($publicBytes, $response->streamedContent());
+
+        [$internalFile] = $this->makePdfStoredFile('internal');
+        CashReport::create([
+            'cash_account_id' => $account->getKey(),
+            'period_start' => '2026-02-01',
+            'period_end' => '2026-02-28',
+            'report_status' => 'published',
+            'pdf_file_id' => $internalFile->getKey(),
+        ])->refresh();
+
+        $this->actingAsUser($warga, 'web')
+            ->getJson("/api/v1/stored-files/{$internalFile->getKey()}/download")
+            ->assertForbidden()
+            ->assertJsonPath('code', 'FORBIDDEN');
+
+        $this->actingAsUser($ketuaRwOther, 'web')
+            ->getJson("/api/v1/stored-files/{$internalFile->getKey()}/download")
+            ->assertForbidden()
+            ->assertJsonPath('code', 'FORBIDDEN');
+
+        $this->actingAsUser($ketuaRw, 'web')
+            ->get("/api/v1/stored-files/{$internalFile->getKey()}/download")
+            ->assertOk();
     }
 
     public function test_invalid_metadata_or_orphan_file_is_denied_by_policy(): void

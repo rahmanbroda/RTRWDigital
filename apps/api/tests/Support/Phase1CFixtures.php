@@ -16,9 +16,13 @@ use App\Models\User;
 use App\Models\UserRole;
 use App\Services\IdentityService;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use RuntimeException;
+use Throwable;
 
 /**
  * Fixture bersama Phase 1C: wilayah, KK, warga, akun, role, dan file privat.
@@ -225,5 +229,59 @@ trait Phase1CFixtures
             'file_id' => $file->getKey(),
             'uploaded_by' => $uploader?->getKey(),
         ])->refresh();
+    }
+
+    /**
+     * Paksa query DELETE pada tabel tertentu untuk user tertentu melempar
+     * exception dengan pesan rahasia (simulasi kegagalan DB di dalam transaksi).
+     */
+    protected function failDeleteQueriesFor(string $table, int $userId, string $secretMessage): void
+    {
+        DB::connection()->beforeExecuting(
+            function (string $query, array $bindings) use ($table, $userId, $secretMessage): void {
+                $normalized = strtolower(ltrim($query));
+
+                if (! str_starts_with($normalized, 'delete') || ! str_contains($query, $table)) {
+                    return;
+                }
+
+                foreach ($bindings as $binding) {
+                    if (is_int($binding) || is_string($binding)) {
+                        if ((int) $binding === $userId) {
+                            throw new RuntimeException($secretMessage);
+                        }
+                    }
+                }
+            },
+        );
+    }
+
+    /**
+     * Serialisasi aman satu event log (termasuk exception) untuk pemindaian
+     * kebocoran rahasia pada test.
+     */
+    protected function describeLogEvent(MessageLogged $event): string
+    {
+        $parts = [$event->level, (string) $event->message];
+
+        foreach ($event->context as $key => $value) {
+            if ($value instanceof Throwable) {
+                $parts[] = $key.'='.$value::class.':'.$value->getMessage().'|'.(string) $value;
+
+                continue;
+            }
+
+            if (is_scalar($value) || $value === null) {
+                $parts[] = $key.'='.(string) $value;
+
+                continue;
+            }
+
+            $encoded = json_encode($value);
+
+            $parts[] = $key.'='.($encoded === false ? '[unencodable]' : $encoded);
+        }
+
+        return implode(' ', $parts);
     }
 }

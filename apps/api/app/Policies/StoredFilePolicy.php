@@ -31,8 +31,10 @@ use App\Models\User;
  *    cash_entries, cash_reports, payments). Orphan/ambigu ditolak.
  * 3. Akses mengikuti PRD 6.3: pemilik/KK sendiri atau pengurus berwenang pada
  *    scope RT/RW yang melekat dan masih aktif (valid_from/valid_until).
- * 4. Klasifikasi `personal`/`sensitive` tidak pernah membuka akses publik;
- *    hanya pemilik atau pengurus berwenang dalam scope.
+ * 4. Hanya klasifikasi `public` yang boleh membuka akses tanpa pemeriksaan
+ *    role/scope pada entitas yang memang boleh publik (laporan RW terbit).
+ *    `internal`, `personal`, dan `sensitive` selalu wajib lolos pemeriksaan
+ *    pemilik/role/scope RT-RW.
  */
 class StoredFilePolicy
 {
@@ -253,7 +255,9 @@ class StoredFilePolicy
 
         $classification = (string) $file->classification;
 
-        if (in_array($classification, ['public', 'internal'], true)) {
+        // Hanya logo berklasifikasi public yang terbuka untuk semua akun aktif.
+        // Klasifikasi internal tetap wajib melewati pemeriksaan peran/scope.
+        if ($classification === 'public') {
             return true;
         }
 
@@ -362,7 +366,9 @@ class StoredFilePolicy
 
         $classification = (string) $file->classification;
 
-        if (in_array($classification, ['public', 'internal'], true)) {
+        // Hanya foto berklasifikasi public yang terbuka untuk semua akun aktif.
+        // Klasifikasi internal tetap wajib melewati pemeriksaan peran/scope.
+        if ($classification === 'public') {
             return true;
         }
 
@@ -500,10 +506,14 @@ class StoredFilePolicy
 
         $classification = (string) $file->classification;
 
-        // Rekap terpublikasi bersifat publik hanya bila klasifikasinya non-sensitif.
+        // Hanya rekap Kas RW terpublikasi berklasifikasi public yang boleh
+        // diakses tanpa pemeriksaan role/scope. Rekap Kas RT tidak pernah
+        // dipublikasikan pada MVP; klasifikasi internal tetap wajib lolos
+        // pemeriksaan role/scope di bawah.
         if (
             $report->report_status === 'published'
-            && in_array($classification, ['public', 'internal'], true)
+            && $scope['rt'] === null
+            && $classification === 'public'
         ) {
             return true;
         }

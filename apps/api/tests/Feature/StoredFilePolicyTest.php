@@ -12,6 +12,7 @@ use App\Models\OfficerTerm;
 use App\Models\OrganizationPosition;
 use App\Models\Payment;
 use App\Models\Role;
+use App\Models\StoredFile;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Gate;
@@ -416,6 +417,191 @@ class StoredFilePolicyTest extends TestCase
         $this->assertNotNull($mismatchPayment);
     }
 
+    public function test_published_cash_report_internal_and_sensitive_require_scope_while_public_rw_report_is_public(): void
+    {
+        $rwA = $this->makeRw('RWA');
+        $rtA1 = $this->makeRt($rwA, '01');
+        $rtA2 = $this->makeRt($rwA, '02');
+        $rwB = $this->makeRw('RWB');
+        $rtB1 = $this->makeRt($rwB, '01');
+        $creator = $this->makeUser();
+
+        $rwAccount = CashAccount::create([
+            'rw_id' => $rwA->getKey(),
+            'scope_type' => 'rw',
+            'rt_id' => null,
+            'account_code' => 'KAS-RW-A',
+            'account_name' => 'Kas RW A',
+            'is_active' => true,
+            'created_by' => $creator->getKey(),
+        ])->refresh();
+        $rtAccount = CashAccount::create([
+            'rw_id' => $rwA->getKey(),
+            'scope_type' => 'rt',
+            'rt_id' => $rtA1->getKey(),
+            'account_code' => 'KAS-RT-A1',
+            'account_name' => 'Kas RT A1',
+            'is_active' => true,
+            'created_by' => $creator->getKey(),
+        ])->refresh();
+
+        $wargaA = $this->makeHouseholdUser($rwA, $rtA1);
+        $wargaB = $this->makeHouseholdUser($rwB, $rtB1);
+        $ketuaRwA = $this->makeUser();
+        $this->assignRole($ketuaRwA, Role::CODE_KETUA_RW, $rwA);
+        $sekretarisRwA = $this->makeUser();
+        $this->assignRole($sekretarisRwA, Role::CODE_SEKRETARIS_RW, $rwA);
+        $bendaharaRwA = $this->makeUser();
+        $this->assignRole($bendaharaRwA, Role::CODE_BENDAHARA_RW, $rwA);
+        $ketuaRwB = $this->makeUser();
+        $this->assignRole($ketuaRwB, Role::CODE_KETUA_RW, $rwB);
+        $ketuaRtA1 = $this->makeUser();
+        $this->assignRole($ketuaRtA1, Role::CODE_KETUA_RT, $rwA, $rtA1);
+        $bendaharaRtA1 = $this->makeUser();
+        $this->assignRole($bendaharaRtA1, Role::CODE_BENDAHARA_RT, $rwA, $rtA1);
+        $ketuaRtA2 = $this->makeUser();
+        $this->assignRole($ketuaRtA2, Role::CODE_KETUA_RT, $rwA, $rtA2);
+        $ketuaRtB1 = $this->makeUser();
+        $this->assignRole($ketuaRtB1, Role::CODE_KETUA_RT, $rwB, $rtB1);
+
+        // 1. Laporan RW terpublikasi + public: boleh untuk semua akun aktif.
+        [$rwPublicFile] = $this->makePdfStoredFile('public');
+        $this->makeCashReport($rwAccount, 'published', $rwPublicFile, '2026-01-01', '2026-01-31');
+
+        foreach ([$wargaA, $wargaB, $ketuaRwA, $ketuaRwB, $ketuaRtA1, $ketuaRtB1] as $allowed) {
+            $this->assertTrue(
+                Gate::forUser($allowed)->allows('download', $rwPublicFile->fresh()),
+                'Rekap RW published+public harus dapat diakses akun aktif.',
+            );
+        }
+
+        // 2. Laporan RW terpublikasi + internal: wajib role/scope RW yang berwenang.
+        [$rwInternalFile] = $this->makePdfStoredFile('internal');
+        $this->makeCashReport($rwAccount, 'published', $rwInternalFile, '2026-02-01', '2026-02-28');
+
+        foreach ([$ketuaRwA, $sekretarisRwA, $bendaharaRwA] as $allowed) {
+            $this->assertTrue(
+                Gate::forUser($allowed)->allows('download', $rwInternalFile->fresh()),
+                'Pengurus RW dalam scope boleh mengunduh rekap RW internal.',
+            );
+        }
+
+        foreach ([$wargaA, $wargaB, $ketuaRwB, $ketuaRtA1, $ketuaRtB1] as $denied) {
+            $this->assertFalse(
+                Gate::forUser($denied)->allows('download', $rwInternalFile->fresh()),
+                'Rekap RW published+internal tidak boleh diakses warga atau pihak luar/tidak berwenang.',
+            );
+        }
+
+        // 3. Laporan RT terpublikasi + internal: hanya role berwenang dalam scope RT/RW tersebut.
+        [$rtInternalFile] = $this->makePdfStoredFile('internal');
+        $this->makeCashReport($rtAccount, 'published', $rtInternalFile, '2026-01-01', '2026-01-31');
+
+        foreach ([$ketuaRtA1, $bendaharaRtA1, $ketuaRwA, $bendaharaRwA] as $allowed) {
+            $this->assertTrue(
+                Gate::forUser($allowed)->allows('download', $rtInternalFile->fresh()),
+                'Role berwenang dalam scope RT/RW boleh mengunduh rekap RT internal.',
+            );
+        }
+
+        foreach ([$wargaA, $wargaB, $ketuaRtA2, $ketuaRwB, $ketuaRtB1] as $denied) {
+            $this->assertFalse(
+                Gate::forUser($denied)->allows('download', $rtInternalFile->fresh()),
+                'Rekap RT internal tidak boleh lintas RT/RW atau untuk warga.',
+            );
+        }
+
+        // 4. Laporan terpublikasi + sensitive tetap tidak dapat diakses publik.
+        [$rwSensitiveFile] = $this->makePdfStoredFile('sensitive');
+        $this->makeCashReport($rwAccount, 'published', $rwSensitiveFile, '2026-03-01', '2026-03-31');
+        [$rtSensitiveFile] = $this->makePdfStoredFile('sensitive');
+        $this->makeCashReport($rtAccount, 'published', $rtSensitiveFile, '2026-02-01', '2026-02-28');
+
+        $this->assertFalse(Gate::forUser($wargaA)->allows('download', $rwSensitiveFile->fresh()));
+        $this->assertFalse(Gate::forUser($wargaB)->allows('download', $rwSensitiveFile->fresh()));
+        $this->assertFalse(Gate::forUser($wargaA)->allows('download', $rtSensitiveFile->fresh()));
+        $this->assertTrue(Gate::forUser($ketuaRwA)->allows('download', $rwSensitiveFile->fresh()));
+        $this->assertTrue(Gate::forUser($ketuaRtA1)->allows('download', $rtSensitiveFile->fresh()));
+
+        // 5. Rekap RT terpublikasi tidak pernah dipublikasikan pada MVP, termasuk klasifikasi public.
+        [$rtPublicFile] = $this->makePdfStoredFile('public');
+        $this->makeCashReport($rtAccount, 'published', $rtPublicFile, '2026-03-01', '2026-03-31');
+        $this->assertFalse(Gate::forUser($wargaA)->allows('download', $rtPublicFile->fresh()));
+        $this->assertTrue(Gate::forUser($ketuaRtA1)->allows('download', $rtPublicFile->fresh()));
+    }
+
+    public function test_internal_rw_logo_and_officer_photo_do_not_grant_public_access(): void
+    {
+        $rwA = $this->makeRw('RWA');
+        $rtA1 = $this->makeRt($rwA, '01');
+        $rtA2 = $this->makeRt($rwA, '02');
+        $rwB = $this->makeRw('RWB');
+        $rtB1 = $this->makeRt($rwB, '01');
+        $uploader = $this->makeUser();
+
+        $wargaA = $this->makeHouseholdUser($rwA, $rtA1);
+        $ketuaRwA = $this->makeUser();
+        $this->assignRole($ketuaRwA, Role::CODE_KETUA_RW, $rwA);
+        $sekretarisRwA = $this->makeUser();
+        $this->assignRole($sekretarisRwA, Role::CODE_SEKRETARIS_RW, $rwA);
+        $ketuaRwB = $this->makeUser();
+        $this->assignRole($ketuaRwB, Role::CODE_KETUA_RW, $rwB);
+        $ketuaRtA1 = $this->makeUser();
+        $this->assignRole($ketuaRtA1, Role::CODE_KETUA_RT, $rwA, $rtA1);
+        $ketuaRtA2 = $this->makeUser();
+        $this->assignRole($ketuaRtA2, Role::CODE_KETUA_RT, $rwA, $rtA2);
+
+        // Logo RW internal bukan akses publik; hanya pengurus RW dalam scope/pengunggah.
+        [$internalLogo] = $this->makePdfStoredFile('internal', [], $uploader);
+        $rwA->forceFill(['logo_file_id' => $internalLogo->getKey()])->save();
+        $internalLogo = $internalLogo->fresh();
+
+        foreach ([$uploader, $ketuaRwA, $sekretarisRwA] as $allowed) {
+            $this->assertTrue(Gate::forUser($allowed)->allows('download', $internalLogo));
+        }
+
+        foreach ([$wargaA, $ketuaRwB, $ketuaRtA1] as $denied) {
+            $this->assertFalse(
+                Gate::forUser($denied)->allows('download', $internalLogo),
+                'Logo RW internal tidak boleh mendapat akses publik/lintas scope.',
+            );
+        }
+
+        // Foto pengurus internal mengikuti scope jabatan dan role pengurus.
+        $positionRt = OrganizationPosition::create([
+            'rw_id' => $rwA->getKey(),
+            'rt_id' => $rtA1->getKey(),
+            'position_name' => 'Ketua RT',
+            'scope_type' => 'rt',
+        ])->refresh();
+        $termUser = $this->makeUser();
+        [$internalPhoto] = $this->makePdfStoredFile('internal');
+        OfficerTerm::create([
+            'position_id' => $positionRt->getKey(),
+            'user_id' => $termUser->getKey(),
+            'display_name' => 'Petugas Internal',
+            'term_start' => now()->subYear()->toDateString(),
+            'photo_file_id' => $internalPhoto->getKey(),
+        ])->refresh();
+        $internalPhoto = $internalPhoto->fresh();
+
+        foreach ([$termUser, $ketuaRtA1, $ketuaRwA] as $allowed) {
+            $this->assertTrue(Gate::forUser($allowed)->allows('download', $internalPhoto));
+        }
+
+        foreach ([$wargaA, $ketuaRtA2, $ketuaRwB] as $denied) {
+            $this->assertFalse(
+                Gate::forUser($denied)->allows('download', $internalPhoto),
+                'Foto pengurus internal tidak boleh mendapat akses publik/lintas scope.',
+            );
+        }
+
+        // Pastikan media publik tetap terbuka sesuai klasifikasi public.
+        [$publicLogo] = $this->makePdfStoredFile('public');
+        $rwA->forceFill(['logo_file_id' => $publicLogo->getKey()])->save();
+        $this->assertTrue(Gate::forUser($wargaA)->allows('download', $publicLogo->fresh()));
+    }
+
     public function test_policy_never_allows_inactive_actor(): void
     {
         $rw = $this->makeRw('RWF');
@@ -434,5 +620,21 @@ class StoredFilePolicyTest extends TestCase
         $inactive = $this->makeUser(['account_status' => User::STATUS_DISABLED]);
 
         $this->assertFalse(Gate::forUser($inactive)->allows('download', $logoFile->fresh()));
+    }
+
+    private function makeCashReport(
+        CashAccount $account,
+        string $status,
+        StoredFile $file,
+        string $periodStart,
+        string $periodEnd,
+    ): CashReport {
+        return CashReport::create([
+            'cash_account_id' => $account->getKey(),
+            'period_start' => $periodStart,
+            'period_end' => $periodEnd,
+            'report_status' => $status,
+            'pdf_file_id' => $file->getKey(),
+        ])->refresh();
     }
 }

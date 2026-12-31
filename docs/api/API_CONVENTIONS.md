@@ -103,8 +103,11 @@ validasi 422, autentikasi 401, otorisasi/akses 403, dan 404) dengan `code` domai
     `POST /api/v1/households/{household}/account` (akun bantuan; password sementara hanya
     dikembalikan sekali di respons).
   - Unduh file privat: `GET /api/v1/stored-files/{storedFile}/download` (`StoredFilePolicy`
-    nyata: pemilik/role/scope RT-RW/klasifikasi/status entitas; tanpa sesi 401, tidak
-    berwenang 403, file fisik tidak valid 404; tidak ada URL publik langsung).
+    nyata: pemilik/role/scope RT-RW/klasifikasi/status entitas; hanya `public` pada rekap
+    Kas RW `published` yang membuka akses tanpa cek role/scope — `internal`/`personal`/
+    `sensitive` tetap wajib scope, rekap Kas RT tidak pernah publik; logo/foto `internal`
+    wajib role/scope. Tanpa sesi 401, tidak berwenang 403, file fisik tidak valid 404;
+    tidak ada URL publik langsung).
 - Otorisasi per endpoint: Laravel Policy/Gate (`UserPolicy`, `HouseholdPolicy`,
   `KkClaimPolicy`, `StoredFilePolicy`) dengan role + scope RT/RW + kepemilikan, fail-closed
   tanpa `Gate::before`. Frontend hanya menyembunyikan menu (UX); bukan kontrol keamanan.
@@ -142,6 +145,7 @@ validasi 422, autentikasi 401, otorisasi/akses 403, dan 404) dengan `code` domai
 | `CLAIM_SCOPE_INVALID` | RT tujuan klaim tidak ditemukan/tidak valid |
 | `CLAIM_DATA_MISMATCH` | Data KK/NIK klaim sudah tidak cocok dengan wilayah/KK |
 | `CLAIM_USER_INVALID` | Akun pemilik klaim tidak tersedia/terhapus |
+| `SESSION_INVALIDATION_FAILED` | Penghapusan sesi/token lama gagal; perubahan/reset kata sandi dibatalkan (500, pesan generik) |
 | `RT_SCOPE_FORBIDDEN` | Akses lintas RT ditolak |
 | `CASH_ACCOUNT_SCOPE` | Akun kas tidak sesuai scope/RT |
 | `TRANSFER_STATE_INVALID` | Transisi status transfer tidak sah |

@@ -9,9 +9,11 @@ use App\Models\Role;
 use App\Models\User;
 use App\Services\AuditService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Tests\Support\Phase1CFixtures;
 use Tests\TestCase;
 
@@ -50,18 +52,29 @@ class PasswordResetAuditTest extends TestCase
         $oldPasswordHash = (string) $target->getRawOriginal('password');
 
         $token = $target->createToken('sesi-lama')->plainTextToken;
+        $secondToken = $target->createToken('sesi-lama-2')->plainTextToken;
         $this->assertDatabaseHas('personal_access_tokens', [
             'tokenable_id' => $target->getKey(),
             'tokenable_type' => User::class,
         ]);
 
         DB::table('sessions')->insert([
-            'id' => 'sess-target-lama',
-            'user_id' => $target->getKey(),
-            'ip_address' => '127.0.0.1',
-            'user_agent' => 'test-agent',
-            'payload' => 'payload',
-            'last_activity' => now()->getTimestamp(),
+            [
+                'id' => 'sess-target-lama',
+                'user_id' => $target->getKey(),
+                'ip_address' => '127.0.0.1',
+                'user_agent' => 'test-agent',
+                'payload' => 'payload',
+                'last_activity' => now()->getTimestamp(),
+            ],
+            [
+                'id' => 'sess-target-lama-2',
+                'user_id' => $target->getKey(),
+                'ip_address' => '127.0.0.1',
+                'user_agent' => 'test-agent-2',
+                'payload' => 'payload',
+                'last_activity' => now()->getTimestamp(),
+            ],
         ]);
 
         $response = $this->actingAsUser($ketuaRtA1)
@@ -93,12 +106,15 @@ class PasswordResetAuditTest extends TestCase
         $this->assertNotSame('remember-lama-token', $fresh->remember_token);
         $this->assertNotEmpty($fresh->remember_token);
 
+        $this->assertSame(0, $target->tokens()->count());
         $this->assertDatabaseMissing('personal_access_tokens', [
             'tokenable_id' => $target->getKey(),
             'tokenable_type' => User::class,
         ]);
         $this->assertDatabaseMissing('sessions', ['id' => 'sess-target-lama']);
+        $this->assertDatabaseMissing('sessions', ['id' => 'sess-target-lama-2']);
         $this->assertNotNull($token);
+        $this->assertNotNull($secondToken);
 
         $audit = AuditLog::query()->where('action', 'account.password_reset')->sole();
         $this->assertSame((int) $ketuaRtA1->getKey(), (int) $audit->user_id);
@@ -121,6 +137,7 @@ class PasswordResetAuditTest extends TestCase
             'remember-lama-token',
             (string) $fresh->remember_token,
             $token,
+            $secondToken,
         ] as $needle) {
             $this->assertStringNotContainsString($needle, $auditSerialized);
         }
@@ -245,6 +262,16 @@ class PasswordResetAuditTest extends TestCase
         );
     }
 
+    public function test_reset_password_fails_and_keeps_old_password_when_session_deletion_fails(): void
+    {
+        $this->assertResetPasswordFailsWhenDeletionFails('sessions');
+    }
+
+    public function test_reset_password_fails_and_keeps_old_password_when_token_deletion_fails(): void
+    {
+        $this->assertResetPasswordFailsWhenDeletionFails('personal_access_tokens');
+    }
+
     public function test_audit_sanitizer_drops_secrets_recursively_and_keeps_non_secret_flags(): void
     {
         $audit = app(AuditService::class);
@@ -312,5 +339,79 @@ class PasswordResetAuditTest extends TestCase
         $this->assertStringNotContainsString('before-token', $raw);
         $this->assertStringNotContainsString('after-password', $raw);
         $this->assertSame('ok', $written->after_data['safe_value']);
+    }
+
+    private function assertResetPasswordFailsWhenDeletionFails(string $failingTable): void
+    {
+        $rw = $this->makeRw('RWA');
+        $rt = $this->makeRt($rw, '01');
+        $actor = $this->makeUser();
+        $this->assignRole($actor, Role::CODE_KETUA_RT, $rw, $rt);
+
+        $target = $this->makeHouseholdUser($rw, $rt, null, [
+            'username' => 'warga.gagal.reset',
+            'password' => 'SandiLama123!',
+            'must_change_password' => false,
+            'remember_token' => 'remember-lama-aman',
+        ]);
+        $oldPasswordHash = (string) $target->getRawOriginal('password');
+        $token = $target->createToken('token-lama')->plainTextToken;
+        $tokenId = (int) $target->tokens()->firstOrFail()->getKey();
+        $sessionId = 'sess-lama-'.substr(md5($failingTable), 0, 8);
+
+        DB::table('sessions')->insert([
+            'id' => $sessionId,
+            'user_id' => $target->getKey(),
+            'ip_address' => '127.0.0.1',
+            'user_agent' => 'test-agent',
+            'payload' => 'payload',
+            'last_activity' => now()->getTimestamp(),
+        ]);
+
+        $secretFailure = 'DB_SECRET_'.strtoupper($failingTable).' sid='.$sessionId.' token='.$token;
+        $logs = [];
+        Log::listen(function (MessageLogged $event) use (&$logs): void {
+            $logs[] = $this->describeLogEvent($event);
+        });
+        $this->failDeleteQueriesFor($failingTable, (int) $target->getKey(), $secretFailure);
+
+        $response = $this->actingAsUser($actor)
+            ->withHeaders(['X-Request-ID' => 'req-reset-gagal-0001'])
+            ->postJson("/api/v1/users/{$target->getKey()}/reset-password");
+
+        $response->assertStatus(500)
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('code', 'SESSION_INVALIDATION_FAILED')
+            ->assertJsonPath('message', 'Gagal mengakhiri sesi pengguna. Silakan coba lagi.');
+
+        $body = (string) $response->getContent();
+        $fresh = $target->fresh();
+        $this->assertNotNull($fresh);
+        $this->assertSame($oldPasswordHash, (string) $fresh->getRawOriginal('password'));
+        $this->assertTrue(Hash::check('SandiLama123!', (string) $fresh->getAttribute('password')));
+        $this->assertFalse((bool) $fresh->must_change_password);
+        $this->assertSame('remember-lama-aman', $fresh->remember_token);
+        $this->assertDatabaseHas('sessions', ['id' => $sessionId, 'user_id' => $target->getKey()]);
+        $this->assertDatabaseHas('personal_access_tokens', ['id' => $tokenId]);
+        $this->assertSame(0, AuditLog::query()->where('action', 'account.password_reset')->count());
+
+        $secrets = [
+            'SandiLama123!',
+            $oldPasswordHash,
+            $token,
+            $sessionId,
+            $secretFailure,
+        ];
+
+        foreach ($secrets as $secret) {
+            $this->assertStringNotContainsString($secret, $body);
+        }
+
+        $this->assertNotEmpty($logs, 'Kegagalan invalidasi harus tercatat dengan konteks aman.');
+        $allLogs = implode("\n", $logs);
+
+        foreach ($secrets as $secret) {
+            $this->assertStringNotContainsString($secret, $allLogs);
+        }
     }
 }

@@ -34,6 +34,8 @@ class AuthService
 
     private const LOCKED_MESSAGE = 'Terlalu banyak percobaan login. Silakan coba lagi nanti.';
 
+    private const SESSION_INVALIDATION_FAILED_MESSAGE = 'Gagal mengakhiri sesi pengguna. Silakan coba lagi.';
+
     public function __construct(
         private readonly IdentityService $identity,
         private readonly AuditService $audit,
@@ -303,6 +305,11 @@ class AuthService
      *
      * Untuk reset oleh pengurus semua sesi dihapus. Untuk ganti kata sandi
      * sendiri, sesi saat ini dapat dipertahankan lewat $exceptSessionId.
+     *
+     * Kegagalan penghapusan sesi/token tidak ditelan: operasi digagalkan dan
+     * transaksi pemanggil di-rollback agar kata sandi lama tetap berlaku.
+     *
+     * @throws ApiException
      */
     public function invalidateUserSessions(User $user, ?string $exceptSessionId = null): void
     {
@@ -318,18 +325,31 @@ class AuthService
 
                 $query->delete();
             } catch (Throwable $e) {
-                // Jangan teruskan pesan exception mentah (dapat memuat nama tabel/driver).
-                Log::error('Gagal menghapus sesi pengguna.', ['error' => $e::class]);
+                $this->failSessionInvalidation('Gagal menghapus sesi pengguna.', $user, $e);
             }
         }
 
         try {
             $user->tokens()->delete();
         } catch (Throwable $e) {
-            Log::error('Gagal menghapus token pengguna.', ['error' => $e::class]);
+            $this->failSessionInvalidation('Gagal menghapus token pengguna.', $user, $e);
         }
 
         $user->forceFill(['remember_token' => Str::random(60)])->save();
+    }
+
+    /**
+     * Catat kegagalan tanpa isi exception mentah/sesi/token, lalu lempar
+     * exception generik yang aman untuk respons API.
+     */
+    private function failSessionInvalidation(string $message, User $user, Throwable $e): never
+    {
+        Log::error($message, [
+            'user_id' => (int) $user->getKey(),
+            'error' => $e::class,
+        ]);
+
+        throw new ApiException(self::SESSION_INVALIDATION_FAILED_MESSAGE, 500, 'SESSION_INVALIDATION_FAILED');
     }
 
     /**

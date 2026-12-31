@@ -7,11 +7,15 @@ namespace Tests\Feature;
 use App\Models\AuditLog;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\AuthService;
 use App\Services\IdentityService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Tests\Support\Phase1CFixtures;
@@ -435,6 +439,62 @@ class AuthFlowTest extends TestCase
         $this->assertNotNull($token);
     }
 
+    public function test_change_password_keeps_current_session_and_removes_other_sessions(): void
+    {
+        $user = $this->makeUser([
+            'password' => 'LamaSekali123!',
+            'must_change_password' => true,
+            'remember_token' => 'remember-awal-aman',
+        ]);
+        $user->createToken('token-lama');
+        $now = now()->getTimestamp();
+
+        DB::table('sessions')->insert([
+            [
+                'id' => 'sesi-sekarang',
+                'user_id' => $user->getKey(),
+                'ip_address' => '127.0.0.1',
+                'user_agent' => 'test',
+                'payload' => 'payload',
+                'last_activity' => $now,
+            ],
+            [
+                'id' => 'sesi-lain',
+                'user_id' => $user->getKey(),
+                'ip_address' => '127.0.0.1',
+                'user_agent' => 'test',
+                'payload' => 'payload',
+                'last_activity' => $now,
+            ],
+        ]);
+
+        $request = Request::create('/api/v1/auth/change-password', 'POST', server: ['REMOTE_ADDR' => '127.0.0.1']);
+        $updated = app(AuthService::class)->changePassword(
+            $user,
+            'LamaSekali123!',
+            'BaruSekali123!',
+            'sesi-sekarang',
+            $request,
+        );
+
+        $this->assertFalse((bool) $updated->must_change_password);
+        $this->assertTrue(Hash::check('BaruSekali123!', (string) $updated->getAttribute('password')));
+        $this->assertDatabaseHas('sessions', ['id' => 'sesi-sekarang', 'user_id' => $user->getKey()]);
+        $this->assertDatabaseMissing('sessions', ['id' => 'sesi-lain']);
+        $this->assertSame(0, $user->tokens()->count());
+        $this->assertNotSame('remember-awal-aman', $updated->remember_token);
+    }
+
+    public function test_change_password_fails_closed_when_session_deletion_fails(): void
+    {
+        $this->assertChangePasswordFailsWhenDeletionFails('sessions');
+    }
+
+    public function test_change_password_fails_closed_when_token_deletion_fails(): void
+    {
+        $this->assertChangePasswordFailsWhenDeletionFails('personal_access_tokens');
+    }
+
     public function test_logout_clears_authenticated_session_and_is_audited(): void
     {
         $user = $this->makeUser(['username' => 'keluar.user']);
@@ -476,6 +536,87 @@ class AuthFlowTest extends TestCase
         $this->withHeaders($headers)->postJson('/api/v1/auth/logout')->assertOk();
 
         $this->withHeaders($headers)->getJson('/api/v1/auth/me')->assertUnauthorized();
+    }
+
+    private function assertChangePasswordFailsWhenDeletionFails(string $failingTable): void
+    {
+        $user = $this->makeUser([
+            'password' => 'LamaSekali123!',
+            'must_change_password' => true,
+            'remember_token' => 'remember-awal-aman',
+        ]);
+        $oldPasswordHash = (string) $user->getRawOriginal('password');
+        $token = $user->createToken('token-lama')->plainTextToken;
+        $tokenId = (int) $user->tokens()->firstOrFail()->getKey();
+        $sessionId = 'sesi-lama-'.substr(md5($failingTable), 0, 8);
+
+        DB::table('sessions')->insert([
+            'id' => $sessionId,
+            'user_id' => $user->getKey(),
+            'ip_address' => '127.0.0.1',
+            'user_agent' => 'test-agent',
+            'payload' => 'payload',
+            'last_activity' => now()->getTimestamp(),
+        ]);
+
+        $secretFailure = 'DB_SECRET_'.strtoupper($failingTable).' sid='.$sessionId.' token='.$token;
+        $logs = [];
+        Log::listen(function (MessageLogged $event) use (&$logs): void {
+            $logs[] = $this->describeLogEvent($event);
+        });
+        $this->failDeleteQueriesFor($failingTable, (int) $user->getKey(), $secretFailure);
+
+        $response = $this->actingAsUser($user, 'web')
+            ->withHeaders(['X-Request-ID' => 'req-ganti-gagal-0001'])
+            ->postJson('/api/v1/auth/change-password', [
+                'current_password' => 'LamaSekali123!',
+                'password' => 'BaruSekali123!',
+                'password_confirmation' => 'BaruSekali123!',
+            ]);
+
+        $response->assertStatus(500)
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('code', 'SESSION_INVALIDATION_FAILED')
+            ->assertJsonPath('message', 'Gagal mengakhiri sesi pengguna. Silakan coba lagi.');
+
+        $body = (string) $response->getContent();
+        $fresh = $user->fresh();
+        $this->assertNotNull($fresh);
+        $this->assertSame($oldPasswordHash, (string) $fresh->getRawOriginal('password'));
+        $this->assertTrue(Hash::check('LamaSekali123!', (string) $fresh->getAttribute('password')));
+        $this->assertFalse(Hash::check('BaruSekali123!', (string) $fresh->getAttribute('password')));
+        $this->assertTrue((bool) $fresh->must_change_password);
+        $this->assertNull($fresh->password_changed_at);
+        $this->assertSame('remember-awal-aman', $fresh->remember_token);
+        $this->assertDatabaseHas('sessions', ['id' => $sessionId, 'user_id' => $user->getKey()]);
+        $this->assertDatabaseHas('personal_access_tokens', ['id' => $tokenId]);
+        $this->assertSame(
+            0,
+            AuditLog::query()
+                ->where('action', 'auth.password_changed')
+                ->where('entity_id', $user->getKey())
+                ->count(),
+        );
+
+        $secrets = [
+            'LamaSekali123!',
+            'BaruSekali123!',
+            $oldPasswordHash,
+            $token,
+            $sessionId,
+            $secretFailure,
+        ];
+
+        foreach ($secrets as $secret) {
+            $this->assertStringNotContainsString($secret, $body);
+        }
+
+        $this->assertNotEmpty($logs, 'Kegagalan invalidasi harus tercatat dengan konteks aman.');
+        $allLogs = implode("\n", $logs);
+
+        foreach ($secrets as $secret) {
+            $this->assertStringNotContainsString($secret, $allLogs);
+        }
     }
 
     /**
