@@ -1,6 +1,6 @@
 # PROJECT STATUS — RT/RW DIGITAL
 
-**Terakhir diperbarui:** 1 Januari 2027 · **Fase terakhir yang selesai:** Phase 1C — Autentikasi, Role & Policy (branch `feat/phase-1c-auth-role-policy`, PR terbuka belum di-merge) · **Sebelumnya:** Phase 1B merged ke `main` via PR #18 (merge commit `a10ca5a530a7d6a09239d97d2b14c7feed0662d7`); Phase 1A.5 merged via PR #17 (merge commit `1e3c609`) · **Berikutnya:** Phase 1D — Wilayah, Rumah, KK, Warga, Peristiwa
+**Terakhir diperbarui:** 1 Januari 2027 · **Fase terakhir yang selesai:** Phase 1C — Autentikasi, Role & Policy (branch `feat/phase-1c-auth-role-policy`, PR #19 terbuka belum di-merge) · **Sebelumnya:** Phase 1B merged ke `main` via PR #18 (merge commit `a10ca5a530a7d6a09239d97d2b14c7feed0662d7`); Phase 1A.5 merged via PR #17 (merge commit `1e3c609`) · **Berikutnya:** Phase 1D — Wilayah, Rumah, KK, Warga, Peristiwa
 
 ## Ringkasan
 
@@ -198,7 +198,7 @@
 - [x] **Batas cakupan & DB dev:** Phase 1B hanya service inti + endpoint unduh fail-closed. Belum ada endpoint upload/pengelolaan file, aturan pemilik/role/scope/kepemilikan nyata (Phase 1C), integrasi dekripsi ke Service/API kependudukan, atau audit akses file sensitif. Tidak ada migration/DDL/DML/seeder yang dijalankan pada DB dev `rt_rw_digital` — skema dev tidak berubah (tetap 41 tabel / 40 migration `Ran` per verifikasi read-only sebelumnya); seluruh test berjalan di `rt_rw_digital_test`.
 - [x] **Merged ke `main` melalui PR #18** (merge commit `a10ca5a530a7d6a09239d97d2b14c7feed0662d7`); `StoredFilePolicy` default-deny Phase 1B diganti aturan otorisasi nyata pada Phase 1C.
 
-## Checklist Phase 1C — Autentikasi, Role & Policy (AUT-01..06; branch `feat/phase-1c-auth-role-policy`, PR terbuka)
+## Checklist Phase 1C — Autentikasi, Role & Policy (AUT-01..06; branch `feat/phase-1c-auth-role-policy`, PR #19 terbuka)
 
 - [x] **Autentikasi Sanctum SPA:** `POST /api/v1/auth/login` (username atau nomor HP; nomor HP dicocokkan lewat HMAC `IdentityService`), `POST /api/v1/auth/logout`, `GET /api/v1/auth/me`, `POST /api/v1/auth/change-password`, `POST /api/v1/auth/register`. Hanya cookie/session Sanctum (`statefulApi()`), CSRF cookie, regenerasi sesi saat login/ganti sandi, invalidasi sesi + token saat logout; tanpa Bearer/PAT untuk SPA dan tanpa token/kredensial di localStorage.
 - [x] **Keamanan login:** hanya akun `active`; akun `pending`/`suspended`/`disabled` ditolak dengan pesan generik yang tidak membocorkan keberadaan akun; maksimal 5 kegagalan / 15 menit per akun (`failed_login_count`, `locked_until`) + rate limit IP (`auth.login.ip_max_attempts=30` / 900 dtk); identifier mentah tidak dicatat ke log; pemulihan setelah lock/kedaluwarsaan diuji.
