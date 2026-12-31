@@ -2,7 +2,10 @@
 
 namespace App\Models;
 
+use Carbon\CarbonInterface;
 use Database\Factories\UserFactory;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -29,6 +32,24 @@ class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, Notifiable, SoftDeletes;
+
+    public const STATUS_PENDING = 'pending';
+
+    public const STATUS_ACTIVE = 'active';
+
+    public const STATUS_SUSPENDED = 'suspended';
+
+    public const STATUS_DISABLED = 'disabled';
+
+    /**
+     * @var list<string>
+     */
+    public const ACCOUNT_STATUSES = [
+        self::STATUS_PENDING,
+        self::STATUS_ACTIVE,
+        self::STATUS_SUSPENDED,
+        self::STATUS_DISABLED,
+    ];
 
     protected $table = 'users';
 
@@ -194,5 +215,160 @@ class User extends Authenticatable
     public function creditLedgerEntriesCreated(): HasMany
     {
         return $this->hasMany(HouseholdCreditLedger::class, 'created_by');
+    }
+
+    /**
+     * Apakah akun berstatus active dan tidak dihapus lunak?
+     */
+    public function isActiveAccount(): bool
+    {
+        return $this->deleted_at === null && $this->account_status === self::STATUS_ACTIVE;
+    }
+
+    /**
+     * Query penugasan role yang sedang berlaku pada tanggal tertentu:
+     * `assignment_status = active` serta `valid_from`/`valid_until` terpenuhi.
+     *
+     * @param  string|list<string>|null  $roleCodes
+     */
+    public function activeAssignmentsQuery(string|array|null $roleCodes = null, ?CarbonInterface $on = null): Builder
+    {
+        $query = UserRole::query()
+            ->where('user_roles.user_id', $this->getKey())
+            ->active($on);
+
+        if ($roleCodes !== null) {
+            $codes = is_array($roleCodes) ? $roleCodes : [$roleCodes];
+
+            if ($codes === []) {
+                return $query->whereRaw('1 = 0');
+            }
+
+            $query->forRoleCodes($codes);
+        }
+
+        return $query;
+    }
+
+    /**
+     * Penugasan aktif beserta role-nya (tanpa lazy loading).
+     *
+     * @param  string|list<string>|null  $roleCodes
+     * @return EloquentCollection<int, UserRole>
+     */
+    public function activeAssignments(string|array|null $roleCodes = null, ?CarbonInterface $on = null): EloquentCollection
+    {
+        return $this->activeAssignmentsQuery($roleCodes, $on)
+            ->with('role')
+            ->orderBy('user_roles.id')
+            ->get();
+    }
+
+    /**
+     * Kode role unik dari penugasan yang sedang berlaku.
+     *
+     * @return list<string>
+     */
+    public function roleCodes(?CarbonInterface $on = null): array
+    {
+        return $this->activeAssignmentsQuery(null, $on)
+            ->join('roles', 'roles.id', '=', 'user_roles.role_id')
+            ->orderBy('roles.code')
+            ->pluck('roles.code')
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Kode role tunggal HANYA bila penugasan aktif benar-benar tunggal.
+     *
+     * Mengembalikan null bila tidak ada penugasan atau terdapat lebih dari
+     * satu penugasan (tidak pernah memilih role pertama secara otomatis).
+     */
+    public function roleCode(?CarbonInterface $on = null): ?string
+    {
+        $assignments = $this->activeAssignments(null, $on);
+
+        if ($assignments->count() !== 1) {
+            return null;
+        }
+
+        return $assignments->first()->role?->code;
+    }
+
+    /**
+     * Cek apakah pengguna memiliki salah satu kode role pada penugasan aktif.
+     *
+     * @param  string|list<string>  $roleCodes
+     */
+    public function hasRole(string|array $roleCodes, ?CarbonInterface $on = null): bool
+    {
+        return $this->activeAssignmentsQuery($roleCodes, $on)->exists();
+    }
+
+    /**
+     * Cek role yang melekat pada RT tertentu (scope rt_id harus sama).
+     *
+     * @param  string|list<string>  $roleCodes
+     */
+    public function hasRoleInRt(string|array $roleCodes, ?int $rtId, ?CarbonInterface $on = null): bool
+    {
+        if ($rtId === null || $rtId <= 0) {
+            return false;
+        }
+
+        return $this->activeAssignmentsQuery($roleCodes, $on)
+            ->where('user_roles.rt_id', $rtId)
+            ->exists();
+    }
+
+    /**
+     * Cek role tingkat RW pada RW tertentu (scope rt_id harus NULL).
+     *
+     * @param  string|list<string>  $roleCodes
+     */
+    public function hasRoleInRw(string|array $roleCodes, ?int $rwId, ?CarbonInterface $on = null): bool
+    {
+        if ($rwId === null || $rwId <= 0) {
+            return false;
+        }
+
+        return $this->activeAssignmentsQuery($roleCodes, $on)
+            ->where('user_roles.rw_id', $rwId)
+            ->whereNull('user_roles.rt_id')
+            ->exists();
+    }
+
+    /**
+     * ID RT tunggal dari penugasan aktif (opsional difilter kode role).
+     * Mengembalikan null bila tidak ada atau ambigu (lebih dari satu RT).
+     */
+    public function rtId(?string $roleCode = null, ?CarbonInterface $on = null): ?int
+    {
+        $values = $this->activeAssignmentsQuery($roleCode, $on)
+            ->whereNotNull('user_roles.rt_id')
+            ->pluck('user_roles.rt_id')
+            ->map(fn ($id): int => (int) $id)
+            ->unique()
+            ->values();
+
+        return $values->count() === 1 ? $values->first() : null;
+    }
+
+    /**
+     * ID RW tunggal dari penugasan aktif (opsional difilter kode role).
+     * Mengembalikan null bila tidak ada atau ambigu (lebih dari satu RW).
+     */
+    public function rwId(?string $roleCode = null, ?CarbonInterface $on = null): ?int
+    {
+        $values = $this->activeAssignmentsQuery($roleCode, $on)
+            ->whereNotNull('user_roles.rw_id')
+            ->pluck('user_roles.rw_id')
+            ->map(fn ($id): int => (int) $id)
+            ->unique()
+            ->values();
+
+        return $values->count() === 1 ? $values->first() : null;
     }
 }

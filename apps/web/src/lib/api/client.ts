@@ -41,7 +41,7 @@ function readCookie(name: string): string | null {
  * Mengambil CSRF cookie Sanctum. Wajib dipanggil sekali sebelum request
  * yang mengubah data (POST/PUT/PATCH/DELETE) pada autentikasi SPA cookie.
  *
- * Pemakaian yang direncanakan untuk login (Phase 1, AUT-01 — BELUM diimplementasikan):
+ * Pemakaian untuk login (Phase 1C, AUT-01 — lihat `services/auth.service.ts`):
  *
  *   await fetchCsrfCookie(); // GET /sanctum/csrf-cookie → cookie XSRF-TOKEN + sesi
  *   await apiFetch("/api/v1/auth/login", {
@@ -50,8 +50,9 @@ function readCookie(name: string): string | null {
  *   });
  *
  * apiFetch() otomatis menyalin cookie XSRF-TOKEN ke header X-XSRF-TOKEN untuk method
- * non-GET, sehingga request login lolos verifikasi CSRF Laravel. Jangan menambahkan
- * implementasi login/endpoint autentikasi di file ini maupun pada Phase 0.1.
+ * non-GET (mengambil CSRF cookie lebih dulu bila belum tersedia), sehingga request
+ * lolos verifikasi CSRF Laravel. File ini hanya transport; logika bisnis/endpoint
+ * berada di `services/*`.
  */
 export async function fetchCsrfCookie(): Promise<void> {
   await fetch(buildApiUrl("/sanctum/csrf-cookie"), {
@@ -96,7 +97,11 @@ export async function apiFetch<TData>(
   }
 
   if (method !== "GET" && method !== "HEAD") {
-    const xsrfToken = readCookie("XSRF-TOKEN");
+    let xsrfToken = readCookie("XSRF-TOKEN");
+    if (!xsrfToken) {
+      await fetchCsrfCookie();
+      xsrfToken = readCookie("XSRF-TOKEN");
+    }
     if (xsrfToken) {
       headers.set("X-XSRF-TOKEN", xsrfToken);
     }

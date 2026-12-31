@@ -19,6 +19,31 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class KkClaim extends Model
 {
+    public const TYPE_EXISTING = 'existing';
+
+    public const TYPE_NEW_HOUSEHOLD = 'new_household';
+
+    public const STATUS_PENDING = 'pending';
+
+    public const STATUS_NEEDS_REVISION = 'needs_revision';
+
+    public const STATUS_APPROVED = 'approved';
+
+    public const STATUS_REJECTED = 'rejected';
+
+    public const STATUS_WITHDRAWN = 'withdrawn';
+
+    /**
+     * Status yang masih memegang lock aktif (belum selesai ditolak/ditarik).
+     *
+     * @var list<string>
+     */
+    public const ACTIVE_STATUSES = [
+        self::STATUS_PENDING,
+        self::STATUS_NEEDS_REVISION,
+        self::STATUS_APPROVED,
+    ];
+
     protected $table = 'kk_claims';
 
     protected $fillable = [

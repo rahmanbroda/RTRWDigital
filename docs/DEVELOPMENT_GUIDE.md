@@ -24,6 +24,14 @@ php scripts/check-env.php
 > fail-closed. `IDENTITY_ENCRYPTION_KEY` dan `IDENTITY_HMAC_KEY` wajib berbeda materialnya dari
 > `APP_KEY` (dibandingkan setelah decoding, termasuk format `base64:` Laravel) dan satu sama lain.
 
+> **Catatan Phase 1C:** autentikasi SPA memakai cookie/session Sanctum (tanpa Bearer token).
+> Halaman `/login`, `/register`, `/portal` tersedia pada build static export; pastikan
+> `SANCTUM_STATEFUL_DOMAINS` memuat origin frontend (`localhost:3000`) dan browser memakai
+> host yang konsisten. Isi `IDENTITY_ENCRYPTION_KEY`/`IDENTITY_HMAC_KEY` di `.env` lokal agar
+> login via nomor HP dan enkripsi identitas klaim KK berfungsi; tanpa kunci tersebut login
+> nomor HP gagal-closed (login username tetap dapat). Jangan menyimpan password/token/NIK/KK
+> di localStorage.
+
 Semua baris harus `OK` sebelum Phase 1 dimulai. Kondisi mesin ini saat ini: **22/22 OK** —
 MySQL 8.4.13, database `rt_rw_digital` terhubung, migrasi tabel framework sudah dijalankan.
 `check-env.php` menjalankan perintah sungguhan (Composer, Node ≥ 20.9, npm, Git), lalu memvalidasi
@@ -148,7 +156,9 @@ npm run dev
 ```
 
 Buka http://localhost:3000 — halaman beranda menampilkan kartu **Status Sistem** yang memanggil
-`GET /api/health` dari backend (pastikan backend berjalan di :8000).
+`GET /api/health` dari backend (pastikan backend berjalan di :8000). Halaman Phase 1C:
+`/login` (username/nomor HP + kata sandi), `/register` (akun + klaim KK), `/portal` (status
+klaim, ganti kata sandi wajib, verifikasi klaim Ketua RT).
 
 Penting untuk dev lintas port (Sanctum cookie): akses frontend lewat `http://localhost:3000`
 dan backend `http://localhost:8000` (jangan campur `localhost` dengan `127.0.0.1` di browser,
@@ -181,7 +191,7 @@ cd apps/web
 npm run build        # menghasilkan apps/web/out/
 ```
 
-`out/` berisi `index.html`, folder per rute (`login/`, `portal/`), `manifest.webmanifest`, `_next/*`.
+`out/` berisi `index.html`, folder per rute (`login/`, `register/`, `portal/`), `manifest.webmanifest`, `_next/*`.
 Untuk pencobaan lokal, sajikan `out/` dengan web server statis apa pun (atau konfigurasi
 `deploy/nginx/*.conf` / `deploy/apache/*.conf` pada server Linux). **Jangan** pakai `next start`
 (script sudah dihapus) — static export tidak memerlukan Node.js.

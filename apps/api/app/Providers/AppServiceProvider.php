@@ -2,8 +2,14 @@
 
 namespace App\Providers;
 
+use App\Models\Household;
+use App\Models\KkClaim;
 use App\Models\StoredFile;
+use App\Models\User;
+use App\Policies\HouseholdPolicy;
+use App\Policies\KkClaimPolicy;
 use App\Policies\StoredFilePolicy;
+use App\Policies\UserPolicy;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -32,7 +38,10 @@ class AppServiceProvider extends ServiceProvider
         Model::shouldBeStrict(! $this->app->isProduction());
         DB::prohibitDestructiveCommands($this->app->isProduction());
 
-        // Unduhan file privat: policy default-deny sampai aturan Phase 1C tersedia.
+        // Otorisasi Phase 1C: seluruh aturan fail-closed di Policy, tanpa Gate::before.
+        Gate::policy(User::class, UserPolicy::class);
+        Gate::policy(Household::class, HouseholdPolicy::class);
+        Gate::policy(KkClaim::class, KkClaimPolicy::class);
         Gate::policy(StoredFile::class, StoredFilePolicy::class);
     }
 }
