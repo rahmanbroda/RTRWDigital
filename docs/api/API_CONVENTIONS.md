@@ -37,10 +37,10 @@ Gagal (dari `ApiResponse::error()` atau exception handler Laravel):
 }
 ```
 
-Catatan Phase 0: error bawaan Laravel (401/403/404/422/500) dirender JSON oleh
-`shouldRenderJsonWhen(api/*)` dengan bentuk standar Laravel `{ message, errors? }`.
-Penyatuan penuh ke amplop `success:false` dilakukan di Phase 1 saat handler exception
-API kustom dibuat. Klien frontend (`ApiError`) sudah menangani kedua bentuk.
+Catatan Phase 1C: seluruh error pada rute `api/*` dirender ke amplop `success:false`
+lewat handler exception di `apps/api/bootstrap/app.php` (termasuk `ApiException`,
+validasi 422, autentikasi 401, otorisasi/akses 403, dan 404) dengan `code` domain;
+`meta` hanya disertakan bila ada. Klien frontend (`ApiError`) menangani amplop ini.
 
 ## 3. Kode Status HTTP
 
@@ -76,20 +76,49 @@ API kustom dibuat. Klien frontend (`ApiError`) sudah menangani kedua bentuk.
 
 ## 6. Autentikasi & Otorisasi
 
-- Sanctum SPA cookie/session (satu top-level domain). Tidak ada Bearer token untuk MVP.
-- Alur: `GET /sanctum/csrf-cookie` → `POST /api/v1/auth/login` → cookie sesi + XSRF-TOKEN;
-  frontend `apiFetch()` otomatis mengirim `credentials: include` dan header `X-XSRF-TOKEN`.
-- Backend: middleware stateful Sanctum diaktifkan lewat `$middleware->statefulApi()` di
-  `apps/api/bootstrap/app.php` (cara Laravel 13). Frontend: `fetchCsrfCookie()`
-  (`apps/web/src/lib/api/client.ts`) dipanggil sekali sebelum login (Phase 1) agar cookie
-  `XSRF-TOKEN` tersedia sebelum request POST.
-- Otorisasi per endpoint: Laravel Policy/Gate (role + scope RT/RW + kepemilikan).
-  Frontend hanya menyembunyikan menu (UX); bukan kontrol keamanan.
-- Endpoint unduh file privat Phase 1B: `GET /api/v1/stored-files/{id}/download`
-  (`auth:sanctum`; `StoredFilePolicy` masih default-deny sampai aturan Phase 1C tersedia —
-  tanpa sesi 401, terautentikasi belum berwenang 403; tidak ada URL publik langsung).
-- Rate limit: login 5 percobaan gagal / 15 menit per akun (+ IP bila perlu), endpoint
-  sensitif lain (register, upload, ekspor) dibatasi saat implementasinya dibuat.
+- Sanctum SPA cookie/session (satu top-level domain). Tidak ada Bearer token/PAT untuk SPA.
+- Alur: `GET /sanctum/csrf-cookie` → `POST /api/v1/auth/login` (body `identifier` = username
+  atau nomor HP, `password`) → cookie sesi + `XSRF-TOKEN`; `apiFetch()` otomatis mengirim
+  `credentials: include` dan header `X-XSRF-TOKEN` (mengambil cookie CSRF lebih dulu bila
+  belum ada). Sesi diregenerasi saat login; logout mengakhiri sesi + token dan mengosongkan
+  cookie. Password/token/NIK/KK tidak boleh disimpan di localStorage.
+- Endpoint publik: `POST /api/v1/auth/login`, `POST /api/v1/auth/register` (membuat akun
+  `pending` + klaim KK `pending`; tidak ada akun aktif/KK permanen sampai disetujui Ketua RT).
+- Endpoint terautentikasi (`auth:sanctum` + middleware `account.active`):
+  `GET /api/v1/auth/me`, `POST /api/v1/auth/logout`, `POST /api/v1/auth/change-password`
+  (body `current_password`, `password`, `password_confirmation`). Ketiganya tetap boleh
+  diakses saat `must_change_password = true`.
+- Gate wajib ganti kata sandi (AUT-04): middleware `password.changed` membungkus endpoint
+  lain; selama `must_change_password = true` request ditolak `403 MUST_CHANGE_PASSWORD`.
+  Setelah ganti sandi berhasil, `password_changed_at` diisi, flag dihapus, dan sesi lain
+  diakhiri.
+- Endpoint ter-scope (butuh `account.active` + `password.changed`):
+  - Klaim KK: `GET /api/v1/kk-claims` (filter `status`, pagination), `GET /api/v1/kk-claims/{id}`,
+    `PATCH /api/v1/kk-claims/{id}` (revisi pemilik saat `needs_revision`),
+    `POST /api/v1/kk-claims/{id}/withdraw`, `POST /api/v1/kk-claims/{id}/review`
+    (Ketua RT pada RT tujuan; body `action` = `approve`/`reject`/`needs_revision`,
+    `review_notes` wajib untuk reject/needs_revision).
+  - Akun & role: `GET /api/v1/users`, `POST /api/v1/users/{user}/reset-password`,
+    `POST /api/v1/users/{user}/roles`, `DELETE /api/v1/users/{user}/roles/{userRole}`,
+    `POST /api/v1/households/{household}/account` (akun bantuan; password sementara hanya
+    dikembalikan sekali di respons).
+  - Unduh file privat: `GET /api/v1/stored-files/{storedFile}/download` (`StoredFilePolicy`
+    nyata: pemilik/role/scope RT-RW/klasifikasi/status entitas; hanya `public` pada rekap
+    Kas RW `published` yang membuka akses tanpa cek role/scope — `internal`/`personal`/
+    `sensitive` tetap wajib scope, rekap Kas RT tidak pernah publik; logo/foto `internal`
+    wajib role/scope. Tanpa sesi 401, tidak berwenang 403, file fisik tidak valid 404;
+    tidak ada URL publik langsung).
+- Otorisasi per endpoint: Laravel Policy/Gate (`UserPolicy`, `HouseholdPolicy`,
+  `KkClaimPolicy`, `StoredFilePolicy`) dengan role + scope RT/RW + kepemilikan, fail-closed
+  tanpa `Gate::before`. Frontend hanya menyembunyikan menu (UX); bukan kontrol keamanan.
+  Hanya 7 role MVP; `petugas_keamanan` tidak dibuat/dipakai.
+- Rate limit login: 5 percobaan gagal / 15 menit per akun (lock `failed_login_count`/
+  `locked_until`; akun `pending`/`suspended`/`disabled` ditolak; pesan generik tidak
+  membocorkan keberadaan akun), ditambah rate limit IP 30 percobaan / 15 menit (`429` +
+  `Retry-After`). Identifier mentah tidak dicatat ke log.
+- Password sementara (akun bantuan/reset) dibuat CSPRNG, di-hash, `must_change_password = true`,
+  hanya tampil sekali di respons; audit `audit_logs` mencatat aksi dengan sanitasi field
+  sensitif (password, token, NIK, KK, HP, ciphertext, HMAC, secret).
 
 ## 7. Validasi
 
@@ -101,9 +130,22 @@ API kustom dibuat. Klien frontend (`ApiError`) sudah menangani kedua bentuk.
 
 | `code` | Arti |
 |---|---|
-| `AUTH_FAILED` | Kredensial salah / akun terkunci |
-| `MUST_CHANGE_PASSWORD` | Wajib ganti kata sandi sebelum lanjut (AUT-04) |
+| `AUTH_FAILED` | Kredensial salah (pesan generik; akun tidak aktif juga tidak dibedakan) |
+| `AUTH_LOCKED` | Akun terkunci sementara karena 5 kegagalan / 15 menit (429 + `Retry-After`) |
+| `AUTH_RATE_LIMITED` | Rate limit IP login terlampaui (429 + `Retry-After`) |
+| `UNAUTHENTICATED` | Belum login / sesi tidak valid (401) |
+| `ACCOUNT_INACTIVE` | Akun tidak aktif (pending/suspended/disabled) atau berubah status di tengah sesi (403) |
+| `FORBIDDEN` | Policy menolak aksi / bukan pemilik / lintas scope RT-RW (403) |
+| `MUST_CHANGE_PASSWORD` | Wajib ganti kata sandi sebelum lanjut (403, AUT-04) |
+| `VALIDATION_ERROR` | Validasi FormRequest gagal (422; detail di `errors`) |
+| `NOT_FOUND` | Resource tidak ditemukan / file fisik tidak tersedia (404) |
 | `KK_ALREADY_CLAIMED` | KK sudah punya akun utama / klaim aktif |
+| `KK_CLAIM_CONFLICT` | Konflik unique constraint saat registrasi/revisi klaim |
+| `CLAIM_STATE_INVALID` | Transisi status klaim tidak sah |
+| `CLAIM_SCOPE_INVALID` | RT tujuan klaim tidak ditemukan/tidak valid |
+| `CLAIM_DATA_MISMATCH` | Data KK/NIK klaim sudah tidak cocok dengan wilayah/KK |
+| `CLAIM_USER_INVALID` | Akun pemilik klaim tidak tersedia/terhapus |
+| `SESSION_INVALIDATION_FAILED` | Penghapusan sesi/token lama gagal; perubahan/reset kata sandi dibatalkan (500, pesan generik) |
 | `RT_SCOPE_FORBIDDEN` | Akses lintas RT ditolak |
 | `CASH_ACCOUNT_SCOPE` | Akun kas tidak sesuai scope/RT |
 | `TRANSFER_STATE_INVALID` | Transisi status transfer tidak sah |
@@ -116,4 +158,7 @@ API kustom dibuat. Klien frontend (`ApiError`) sudah menangani kedua bentuk.
 
 - Tipe amplop & error: `apps/web/src/lib/api/contracts.ts` (harus sama dengan `ApiResponse`).
 - Akses API hanya lewat `apps/web/src/services/*` → `apps/web/src/lib/api/client.ts`.
+  Phase 1C: `auth.service.ts` (login/logout/me/ganti sandi/registrasi) dan
+  `claims.service.ts` (daftar/detail/revisi/tarik/verifikasi klaim KK); helper error di
+  `apps/web/src/lib/api/errors.ts`.
 - Versi API baru → tambah file/tipe terpisah, jangan memodifikasi tipe v1 yang sedang dipakai.

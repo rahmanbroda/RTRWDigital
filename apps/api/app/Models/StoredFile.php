@@ -96,4 +96,9 @@ class StoredFile extends Model
     {
         return $this->hasMany(CashReport::class, 'pdf_file_id');
     }
+
+    public function payments(): HasMany
+    {
+        return $this->hasMany(Payment::class, 'proof_file_id');
+    }
 }

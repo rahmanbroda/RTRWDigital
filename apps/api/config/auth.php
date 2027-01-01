@@ -114,4 +114,24 @@ return [
 
     'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Login Security (PRD 13.1, AUT-01, AUT-04)
+    |--------------------------------------------------------------------------
+    |
+    | Maksimal 5 kegagalan per 15 menit per akun (dikunci sementara selama
+    | 15 menit) ditambah rate limit berbasis IP. Nilai dapat di-override
+    | lewat environment tanpa mengubah kode.
+    |
+    */
+
+    'login' => [
+        'max_attempts' => (int) env('AUTH_LOGIN_MAX_ATTEMPTS', 5),
+        'lock_minutes' => (int) env('AUTH_LOGIN_LOCK_MINUTES', 15),
+        'ip_max_attempts' => (int) env('AUTH_LOGIN_IP_MAX_ATTEMPTS', 30),
+        'ip_decay_seconds' => (int) env('AUTH_LOGIN_IP_DECAY_SECONDS', 900),
+        'min_password_length' => (int) env('AUTH_MIN_PASSWORD_LENGTH', 8),
+        'temporary_password_length' => (int) env('AUTH_TEMPORARY_PASSWORD_LENGTH', 16),
+    ],
+
 ];

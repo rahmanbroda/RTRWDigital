@@ -44,6 +44,7 @@ final class ApiResponse
     /**
      * @param  array<string, mixed>  $errors
      * @param  array<string, mixed>  $meta
+     * @param  array<string, string>  $headers
      */
     public static function error(
         string $message,
@@ -51,6 +52,7 @@ final class ApiResponse
         int $status = 400,
         ?string $code = null,
         array $meta = [],
+        array $headers = [],
     ): JsonResponse {
         $payload = [
             'success' => false,
@@ -66,6 +68,6 @@ final class ApiResponse
             $payload['meta'] = $meta;
         }
 
-        return response()->json($payload, $status);
+        return response()->json($payload, $status, $headers);
     }
 }

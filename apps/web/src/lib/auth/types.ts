@@ -15,7 +15,7 @@ export interface AuthRole {
   };
 }
 
-/** Bentuk user dari endpoint GET /api/v1/auth/me (diaktifkan pada Phase 1). */
+/** Bentuk user dari endpoint GET /api/v1/auth/me (Phase 1C). */
 export interface AuthUser {
   id: number;
   username: string | null;

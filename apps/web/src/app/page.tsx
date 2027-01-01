@@ -41,7 +41,7 @@ export default function HomePage() {
     <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-10 px-4 py-10 sm:px-6">
       <header className="flex flex-col gap-4">
         <Badge variant="secondary" className="w-fit">
-          Phase 0 — Fondasi Proyek
+          Phase 1 — Autentikasi &amp; Peran
         </Badge>
         <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
           RT/RW Digital
@@ -60,6 +60,9 @@ export default function HomePage() {
           </Button>
           <Button asChild variant="outline">
             <Link href="/portal">Portal Warga</Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link href="/register">Daftar &amp; Klaim KK</Link>
           </Button>
         </div>
         <p className="text-sm text-muted-foreground">

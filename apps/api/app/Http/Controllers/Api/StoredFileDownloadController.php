@@ -12,11 +12,12 @@ use Illuminate\Support\Facades\Gate;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Endpoint unduh file privat (Phase 1B).
+ * Endpoint unduh file privat (Phase 1B/1C).
  *
- * Wajib terautentikasi (auth:sanctum) dan diotorisasi oleh StoredFilePolicy.
- * Pada Phase 1B policy bersifat fail-closed (selalu menolak) sampai aturan
- * kepemilikan/role/scope wilayah Phase 1C tersedia.
+ * Wajib terautentikasi (auth:sanctum), akun active, dan wajib ganti sandi
+ * sudah selesai; diotorisasi oleh StoredFilePolicy berdasarkan metadata file,
+ * relasi entitas pemakai, klasifikasi, kepemilikan, serta scope RT/RW.
+ * Kegagalan policy selalu fail-closed (403).
  */
 class StoredFileDownloadController extends Controller
 {

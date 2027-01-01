@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -15,6 +17,21 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class UserRole extends Model
 {
+    public const STATUS_ACTIVE = 'active';
+
+    public const STATUS_ENDED = 'ended';
+
+    public const STATUS_REVOKED = 'revoked';
+
+    /**
+     * @var list<string>
+     */
+    public const STATUSES = [
+        self::STATUS_ACTIVE,
+        self::STATUS_ENDED,
+        self::STATUS_REVOKED,
+    ];
+
     protected $table = 'user_roles';
 
     protected $fillable = [
@@ -62,5 +79,59 @@ class UserRole extends Model
     public function assignedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'assigned_by');
+    }
+
+    /**
+     * Penugasan yang berlaku: status active dan berada dalam rentang tanggal.
+     */
+    public function scopeActive(Builder $query, ?CarbonInterface $on = null): Builder
+    {
+        $date = ($on ?? now())->toDateString();
+
+        return $query
+            ->where('user_roles.assignment_status', self::STATUS_ACTIVE)
+            ->where(function (Builder $inner) use ($date): void {
+                $inner->whereNull('user_roles.valid_from')
+                    ->orWhereDate('user_roles.valid_from', '<=', $date);
+            })
+            ->where(function (Builder $inner) use ($date): void {
+                $inner->whereNull('user_roles.valid_until')
+                    ->orWhereDate('user_roles.valid_until', '>=', $date);
+            });
+    }
+
+    /**
+     * Filter berdasarkan kode role (join via whereHas agar aman dari ambigu).
+     *
+     * @param  list<string>  $codes
+     */
+    public function scopeForRoleCodes(Builder $query, array $codes): Builder
+    {
+        if ($codes === []) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        return $query->whereHas('role', function (Builder $roleQuery) use ($codes): void {
+            $roleQuery->whereIn('code', $codes);
+        });
+    }
+
+    public function isActiveOn(?CarbonInterface $on = null): bool
+    {
+        $date = ($on ?? now())->toDateString();
+
+        if ($this->assignment_status !== self::STATUS_ACTIVE) {
+            return false;
+        }
+
+        if ($this->valid_from !== null && $this->valid_from->toDateString() > $date) {
+            return false;
+        }
+
+        if ($this->valid_until !== null && $this->valid_until->toDateString() < $date) {
+            return false;
+        }
+
+        return true;
     }
 }
