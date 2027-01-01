@@ -2,345 +2,739 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Role;
 use App\Models\Rw;
 use App\Models\User;
 use App\Models\UserRole;
-use App\Support\Environment\DatabaseServerValidator;
+use App\Support\Installer\EnvFileWriter;
+use App\Support\Installer\InstallerConflictException;
+use App\Support\Installer\InstallerDatabaseValidator;
+use App\Support\Installer\InstallerLock;
+use Database\Seeders\RoleSeeder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\RateLimiter;
-use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
+use Illuminate\View\View;
+use Throwable;
 
 class InstallController extends Controller
 {
-    private string $lockPath;
-    private string $lockToken;
+    public function __construct(
+        private readonly InstallerDatabaseValidator $databaseValidator,
+    ) {}
 
-    public function __construct()
+    public function show(Request $request): View
     {
-        $this->lockPath = dirname(base_path()) . '/.install.lock';
+        $this->abortWhenFinalLocked();
+
+        $lock = InstallerLock::fromConfig();
+
+        return view('install.index', [
+            'nonce' => $this->currentNonce($request),
+            'checks' => $this->runCompatChecks(),
+            'processLocked' => $lock->isProcessLocked(),
+        ]);
     }
 
-    public function isLocked(): bool
+    public function compat(Request $request): JsonResponse
     {
-        return file_exists($this->lockPath);
+        $this->abortWhenFinalLocked();
+
+        return response()->json(['checks' => $this->runCompatChecks()]);
     }
 
-    public function show(Request $request)
+    public function configure(Request $request): JsonResponse
     {
-        if ($this->isLocked()) {
+        $this->abortWhenFinalLocked();
+
+        if (! $this->consumeNonce($request, $request->input('nonce'))) {
+            return $this->invalidNonceResponse();
+        }
+
+        $lock = InstallerLock::fromConfig();
+
+        if ($lock->isProcessLocked() || ! $lock->acquireProcessLock()) {
+            return $this->lockedResponse();
+        }
+
+        try {
+            return $this->performConfigure($request);
+        } finally {
+            $lock->releaseProcessLock();
+        }
+    }
+
+    private function performConfigure(Request $request): JsonResponse
+    {
+        $data = $request->validate(array_merge($this->databaseRules(), [
+            'app_url' => ['nullable', 'string', 'max:255', $this->urlRule()],
+            'frontend_url' => ['nullable', 'string', 'max:255', $this->urlRule()],
+            'smtp_host' => ['nullable', 'string', 'max:255', $this->noControlCharsRule()],
+            'smtp_port' => ['nullable', 'integer', 'between:1,65535'],
+            'smtp_username' => ['nullable', 'string', 'max:255', $this->noControlCharsRule()],
+            'smtp_password' => ['nullable', 'string', 'max:255', $this->noControlCharsRule()],
+            'smtp_encryption' => ['nullable', 'string', 'in:tls,ssl'],
+        ]));
+
+        $params = $this->databaseParamsFrom($data);
+
+        $validation = $this->databaseValidator->validate($params);
+
+        if (! $validation['ok']) {
+            return response()->json([
+                'status' => 'rejected',
+                'message' => $validation['message'],
+            ], 422);
+        }
+
+        $appUrl = $this->resolveAppUrl($data['app_url'] ?? null);
+        $frontendUrl = $this->resolveFrontendUrl($data['frontend_url'] ?? null, $appUrl);
+
+        $secrets = $this->generateSecrets();
+        $appKey = $secrets['app_key'];
+        $identityKey = $secrets['identity_key'];
+        $hmacKey = $secrets['hmac_key'];
+
+        $envValues = $this->buildEnvValues($data, $params, $appUrl, $frontendUrl, $appKey, $identityKey, $hmacKey);
+
+        try {
+            (new EnvFileWriter((string) config('installer.env_path')))->write($envValues);
+        } catch (Throwable) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Konfigurasi tidak dapat disimpan. Periksa izin tulis server.',
+            ], 500);
+        }
+
+        $this->applyRuntimeConfig($data, $params, $appUrl, $appKey, $identityKey, $hmacKey);
+
+        try {
+            $this->verifyRuntimeDatabaseConnection($params['database']);
+        } catch (Throwable) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Koneksi database tidak dapat diverifikasi setelah konfigurasi disimpan.',
+            ], 500);
+        }
+
+        $nonce = $this->issueNonce($request);
+
+        return response()->json([
+            'status' => 'configured',
+            'nonce' => $nonce,
+            'app_url' => $appUrl,
+        ]);
+    }
+
+    public function verifyConnection(Request $request): JsonResponse
+    {
+        $this->abortWhenFinalLocked();
+
+        if (! $this->consumeNonce($request, $request->input('nonce'))) {
+            return $this->invalidNonceResponse();
+        }
+
+        $data = $request->validate($this->databaseRules());
+
+        $validation = $this->databaseValidator->validate($this->databaseParamsFrom($data));
+
+        if (! $validation['ok']) {
+            return response()->json([
+                'status' => 'rejected',
+                'message' => $validation['message'],
+            ], 422);
+        }
+
+        return response()->json([
+            'status' => 'connected',
+            'nonce' => $this->issueNonce($request),
+        ]);
+    }
+
+    public function createAdmin(Request $request): JsonResponse
+    {
+        $this->abortWhenFinalLocked();
+
+        $lock = InstallerLock::fromConfig();
+
+        if ($lock->isProcessLocked()) {
+            return $this->lockedResponse();
+        }
+
+        if (! $this->consumeNonce($request, $request->input('nonce'))) {
+            return $this->invalidNonceResponse();
+        }
+
+        if (! $lock->acquireProcessLock()) {
+            return $this->lockedResponse();
+        }
+
+        try {
+            $this->runMigrations();
+
+            $this->runRoleSeeder();
+
+            $minPassword = max(8, (int) config('auth.login.min_password_length', 8));
+
+            $data = Validator::make($request->all(), [
+                'username' => ['required', 'string', 'min:3', 'max:60', 'regex:/^[A-Za-z0-9._-]+$/', 'unique:users,username'],
+                'email' => ['nullable', 'string', 'email', 'max:190', 'unique:users,email'],
+                'password' => ['required', 'string', 'confirmed', Password::min($minPassword)],
+                'rw_code' => ['required', 'string', 'max:20', 'regex:/^[A-Za-z0-9._-]+$/', 'unique:rws,code'],
+                'rw_name' => ['required', 'string', 'max:100', $this->noControlCharsRule()],
+            ])->validate();
+
+            $database = $this->validateCurrentDatabase();
+
+            if (! $database['ok']) {
+                return response()->json([
+                    'status' => 'rejected',
+                    'message' => $database['message'],
+                ], 422);
+            }
+
+            $role = Role::query()->where('code', Role::CODE_KETUA_RW)->first();
+
+            if ($role === null) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Role instalasi tidak tersedia.',
+                ], 500);
+            }
+
+            if ($this->initialAdminExists($role)) {
+                return response()->json([
+                    'status' => 'already_installed',
+                    'message' => 'Akun Ketua RW awal sudah tersedia. Instalasi tidak diulang.',
+                ], 409);
+            }
+
+            $result = DB::transaction(function () use ($data, $role): array {
+                $existingAdmin = UserRole::query()
+                    ->where('role_id', $role->getKey())
+                    ->where('assignment_status', UserRole::STATUS_ACTIVE)
+                    ->lockForUpdate()
+                    ->exists();
+
+                if ($existingAdmin) {
+                    throw new InstallerConflictException('Akun Ketua RW awal sudah tersedia.');
+                }
+
+                if (Rw::query()->where('code', $data['rw_code'])->exists()) {
+                    throw new InstallerConflictException('Kode RW sudah digunakan.');
+                }
+
+                $rw = Rw::create([
+                    'code' => $data['rw_code'],
+                    'name' => $data['rw_name'],
+                    'is_active' => true,
+                ]);
+
+                $email = isset($data['email']) && trim((string) $data['email']) !== ''
+                    ? (string) $data['email']
+                    : null;
+
+                $user = User::create([
+                    'username' => $data['username'],
+                    'email' => $email,
+                    'password' => Hash::make($data['password']),
+                    'account_status' => User::STATUS_ACTIVE,
+                    'must_change_password' => false,
+                ]);
+
+                UserRole::create([
+                    'user_id' => $user->getKey(),
+                    'role_id' => $role->getKey(),
+                    'rw_id' => $rw->getKey(),
+                    'rt_id' => null,
+                    'assignment_status' => UserRole::STATUS_ACTIVE,
+                    'valid_from' => now()->toDateString(),
+                ]);
+
+                $user->refresh();
+
+                if (! $user->hasRoleInRw(Role::CODE_KETUA_RW, (int) $rw->getKey())) {
+                    throw new InstallerConflictException('Verifikasi penugasan role gagal.');
+                }
+
+                return ['user' => $user, 'rw' => $rw];
+            });
+
+            if (! $lock->createFinalLock()) {
+                throw new InstallerConflictException('Lock final instalasi sudah tersedia.');
+            }
+
+            return response()->json([
+                'status' => 'installed',
+                'username' => $result['user']->username,
+                'rw_code' => $result['rw']->code,
+            ]);
+        } catch (ValidationException $e) {
+            throw $e;
+        } catch (InstallerConflictException $e) {
+            return response()->json([
+                'status' => 'conflict',
+                'message' => $e->getMessage(),
+            ], 409);
+        } catch (Throwable) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Instalasi gagal. Tidak ada perubahan yang diselesaikan; silakan ulangi.',
+            ], 500);
+        } finally {
+            $lock->releaseProcessLock();
+        }
+    }
+
+    private function abortWhenFinalLocked(): void
+    {
+        if (InstallerLock::fromConfig()->isFinal()) {
             abort(404);
         }
-        return view('install.index');
     }
 
-    public function compat(Request $request)
+    private function runMigrations(): void
     {
-        if ($this->isLocked()) {
-            abort(404);
+        if (is_file(base_path('bootstrap/cache/config.php'))) {
+            $clearExit = Artisan::call('config:clear');
+
+            if ($clearExit !== 0) {
+                throw new InstallerConflictException('Konfigurasi cache tidak dapat dibersihkan.');
+            }
         }
-        $checks = $this->runCompatChecks();
-        return response()->json(['checks' => $checks]);
+
+        $migrateExit = Artisan::call('migrate', ['--force' => true]);
+
+        if ($migrateExit !== 0) {
+            throw new InstallerConflictException('Migrasi database gagal.');
+        }
     }
 
+    private function runRoleSeeder(): void
+    {
+        $seedExit = Artisan::call('db:seed', ['--class' => RoleSeeder::class, '--force' => true]);
+
+        if ($seedExit !== 0) {
+            throw new InstallerConflictException('Seeder role gagal.');
+        }
+    }
+
+    /**
+     * @return array{ok: bool, message: string}
+     */
+    private function validateCurrentDatabase(): array
+    {
+        $config = (array) config('database.connections.mysql', []);
+
+        $params = [
+            'host' => (string) ($config['host'] ?? ''),
+            'port' => (int) ($config['port'] ?? 3306),
+            'database' => (string) ($config['database'] ?? ''),
+            'username' => (string) ($config['username'] ?? ''),
+            'password' => (string) ($config['password'] ?? ''),
+        ];
+
+        return $this->databaseValidator->validate($params);
+    }
+
+    private function initialAdminExists(Role $role): bool
+    {
+        return UserRole::query()
+            ->where('role_id', $role->getKey())
+            ->where('assignment_status', UserRole::STATUS_ACTIVE)
+            ->exists();
+    }
+
+    private function verifyRuntimeDatabaseConnection(string $expectedDatabase): void
+    {
+        $row = DB::connection('mysql')->selectOne('SELECT DATABASE() AS db');
+        $actual = (string) ($row->db ?? '');
+
+        if (strtolower($actual) !== strtolower($expectedDatabase)) {
+            throw new InstallerConflictException('Database aktif tidak sesuai konfigurasi.');
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  array{host: string, port: int, database: string, username: string, password: string}  $params
+     */
+    private function applyRuntimeConfig(
+        array $data,
+        array $params,
+        string $appUrl,
+        string $appKey,
+        string $identityKey,
+        string $hmacKey,
+    ): void {
+        $current = (array) config('database.connections.mysql', []);
+
+        $next = array_merge($current, [
+            'driver' => 'mysql',
+            'url' => null,
+            'host' => $params['host'],
+            'port' => (string) $params['port'],
+            'database' => $params['database'],
+            'username' => $params['username'],
+            'password' => $params['password'],
+        ]);
+
+        $changed = false;
+
+        foreach (['driver', 'host', 'port', 'database', 'username', 'password'] as $key) {
+            if ((string) ($current[$key] ?? '') !== (string) ($next[$key] ?? '')) {
+                $changed = true;
+                break;
+            }
+        }
+
+        $defaultChanged = (string) config('database.default') !== 'mysql';
+
+        config([
+            'app.key' => $appKey,
+            'app.url' => $appUrl,
+            'database.default' => 'mysql',
+            'database.connections.mysql' => $next,
+            'identity.encryption_key' => $identityKey,
+            'identity.hmac_key' => $hmacKey,
+        ]);
+
+        if ($changed || $defaultChanged) {
+            DB::purge('mysql');
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  array{host: string, port: int, database: string, username: string, password: string}  $params
+     * @return array<string, string|int|bool|null>
+     */
+    private function buildEnvValues(
+        array $data,
+        array $params,
+        string $appUrl,
+        string $frontendUrl,
+        string $appKey,
+        string $identityKey,
+        string $hmacKey,
+    ): array {
+        $values = [
+            'APP_NAME' => 'RT RW Digital',
+            'APP_ENV' => 'production',
+            'APP_DEBUG' => false,
+            'APP_URL' => $appUrl,
+            'APP_KEY' => $appKey,
+            'DB_CONNECTION' => 'mysql',
+            'DB_HOST' => $params['host'],
+            'DB_PORT' => $params['port'],
+            'DB_DATABASE' => $params['database'],
+            'DB_USERNAME' => $params['username'],
+            'DB_PASSWORD' => $params['password'],
+            'SESSION_DRIVER' => 'database',
+            'SESSION_LIFETIME' => 120,
+            'SESSION_ENCRYPT' => false,
+            'SESSION_SECURE_COOKIE' => str_starts_with($appUrl, 'https://'),
+            'SESSION_SAME_SITE' => 'lax',
+            'CACHE_STORE' => 'database',
+            'QUEUE_CONNECTION' => 'database',
+            'FRONTEND_URL' => $frontendUrl,
+            'SANCTUM_STATEFUL_DOMAINS' => $this->statefulDomains($appUrl, $frontendUrl),
+            'IDENTITY_ENCRYPTION_KEY' => $identityKey,
+            'IDENTITY_HMAC_KEY' => $hmacKey,
+        ];
+
+        if (isset($data['smtp_host']) && trim((string) $data['smtp_host']) !== '') {
+            $values['MAIL_MAILER'] = 'smtp';
+            $values['MAIL_HOST'] = (string) $data['smtp_host'];
+            $values['MAIL_PORT'] = (int) ($data['smtp_port'] ?? 587);
+            $values['MAIL_USERNAME'] = (string) ($data['smtp_username'] ?? '');
+            $values['MAIL_PASSWORD'] = (string) ($data['smtp_password'] ?? '');
+            $values['MAIL_ENCRYPTION'] = (string) ($data['smtp_encryption'] ?? 'tls');
+        } else {
+            $values['MAIL_MAILER'] = 'log';
+        }
+
+        return $values;
+    }
+
+    private function statefulDomains(string $appUrl, string $frontendUrl): string
+    {
+        $domains = [];
+
+        foreach ([$appUrl, $frontendUrl] as $url) {
+            $host = parse_url($url, PHP_URL_HOST);
+            $port = parse_url($url, PHP_URL_PORT);
+
+            if (! is_string($host) || $host === '') {
+                continue;
+            }
+
+            $domains[] = $port !== null ? $host.':'.$port : $host;
+        }
+
+        return implode(',', array_values(array_unique($domains)));
+    }
+
+    /**
+     * @return array{app_key: string, identity_key: string, hmac_key: string}
+     */
+    private function generateSecrets(): array
+    {
+        do {
+            $app = random_bytes(32);
+            $identity = random_bytes(32);
+            $hmac = random_bytes(32);
+        } while ($app === $identity || $app === $hmac || $identity === $hmac);
+
+        return [
+            'app_key' => 'base64:'.base64_encode($app),
+            'identity_key' => bin2hex($identity),
+            'hmac_key' => bin2hex($hmac),
+        ];
+    }
+
+    private function resolveAppUrl(mixed $value): string
+    {
+        if (is_string($value) && trim($value) !== '') {
+            return trim($value);
+        }
+
+        return 'http://localhost';
+    }
+
+    private function resolveFrontendUrl(mixed $value, string $appUrl): string
+    {
+        if (is_string($value) && trim($value) !== '') {
+            return trim($value);
+        }
+
+        $scheme = parse_url($appUrl, PHP_URL_SCHEME);
+        $host = parse_url($appUrl, PHP_URL_HOST);
+        $port = parse_url($appUrl, PHP_URL_PORT);
+
+        if (! is_string($scheme) || ! is_string($host)) {
+            return $appUrl;
+        }
+
+        return $scheme.'://'.$host.($port !== null ? ':'.$port : '');
+    }
+
+    /**
+     * @return array{host: string, port: int, database: string, username: string, password: string}
+     */
+    private function databaseParamsFrom(array $data): array
+    {
+        return [
+            'host' => (string) $data['db_host'],
+            'port' => (int) $data['db_port'],
+            'database' => trim((string) $data['db_database']),
+            'username' => (string) $data['db_username'],
+            'password' => (string) ($data['db_password'] ?? ''),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function databaseRules(): array
+    {
+        return [
+            'db_host' => ['required', 'string', 'max:255', $this->noControlCharsRule(true)],
+            'db_port' => ['required', 'integer', 'between:1,65535'],
+            'db_database' => ['required', 'string', 'max:64', $this->noControlCharsRule()],
+            'db_username' => ['required', 'string', 'max:80', $this->noControlCharsRule()],
+            'db_password' => ['nullable', 'string', 'max:255', $this->noControlCharsRule()],
+        ];
+    }
+
+    private function noControlCharsRule(bool $rejectWhitespace = false): \Closure
+    {
+        return function (string $attribute, mixed $value, \Closure $fail) use ($rejectWhitespace): void {
+            if (! is_string($value)) {
+                return;
+            }
+
+            if (preg_match('/[\x00-\x1F\x7F]/', $value) === 1) {
+                $fail('Nilai mengandung karakter yang tidak diizinkan.');
+            }
+
+            if ($rejectWhitespace && preg_match('/\s/', $value) === 1) {
+                $fail('Nilai tidak boleh mengandung spasi.');
+            }
+        };
+    }
+
+    private function urlRule(): \Closure
+    {
+        return function (string $attribute, mixed $value, \Closure $fail): void {
+            if (! is_string($value) || trim($value) === '') {
+                return;
+            }
+
+            if (preg_match('/[\x00-\x1F\x7F]/', $value) === 1) {
+                $fail('URL aplikasi tidak valid.');
+
+                return;
+            }
+
+            if (filter_var($value, FILTER_VALIDATE_URL) === false) {
+                $fail('URL aplikasi tidak valid.');
+
+                return;
+            }
+
+            $scheme = parse_url($value, PHP_URL_SCHEME);
+            $host = parse_url($value, PHP_URL_HOST);
+
+            if (! is_string($scheme) || ! in_array(strtolower($scheme), ['http', 'https'], true)) {
+                $fail('URL aplikasi harus menggunakan http atau https.');
+
+                return;
+            }
+
+            if (! is_string($host) || $host === '') {
+                $fail('URL aplikasi tidak memiliki host.');
+            }
+        };
+    }
+
+    /**
+     * @return list<array{name: string, ok: bool, message: string}>
+     */
     private function runCompatChecks(): array
     {
-        $checks = [];
-        $checks[] = [
+        $checks = [[
             'name' => 'php',
             'ok' => version_compare(PHP_VERSION, '8.3.0', '>='),
             'message' => PHP_VERSION,
-        ];
-        $requiredExts = ['pdo_mysql','mbstring','xml','curl','zip','gd','fileinfo','openssl','bcmath','intl'];
-        foreach ($requiredExts as $ext) {
-            $loaded = extension_loaded($ext);
+        ]];
+
+        foreach (['pdo_mysql', 'mbstring', 'xml', 'curl', 'zip', 'gd', 'fileinfo', 'openssl', 'bcmath', 'intl'] as $extension) {
+            $loaded = extension_loaded($extension);
+
             $checks[] = [
-                'name' => $ext,
+                'name' => $extension,
                 'ok' => $loaded,
                 'message' => $loaded ? 'loaded' : 'missing',
             ];
         }
+
         $checks[] = [
             'name' => 'storage_writable',
             'ok' => is_writable(storage_path()),
-            'message' => storage_path(),
+            'message' => is_writable(storage_path()) ? 'writable' : 'not writable',
         ];
         $checks[] = [
-            'name' => 'cache_writable',
+            'name' => 'bootstrap_cache_writable',
             'ok' => is_writable(base_path('bootstrap/cache')),
-            'message' => base_path('bootstrap/cache'),
+            'message' => is_writable(base_path('bootstrap/cache')) ? 'writable' : 'not writable',
         ];
         $checks[] = [
             'name' => 'upload_max_filesize',
-            'ok' => $this->iniBytes(ini_get('upload_max_filesize')) >= 10 * 1024 * 1024,
-            'message' => ini_get('upload_max_filesize'),
+            'ok' => $this->iniBytes((string) ini_get('upload_max_filesize')) >= 10 * 1024 * 1024,
+            'message' => (string) ini_get('upload_max_filesize'),
         ];
         $checks[] = [
             'name' => 'post_max_size',
-            'ok' => $this->iniBytes(ini_get('post_max_size')) >= 10 * 1024 * 1024,
-            'message' => ini_get('post_max_size'),
+            'ok' => $this->iniBytes((string) ini_get('post_max_size')) >= 10 * 1024 * 1024,
+            'message' => (string) ini_get('post_max_size'),
         ];
         $checks[] = [
             'name' => 'memory_limit',
-            'ok' => $this->iniBytes(ini_get('memory_limit')) >= 256 * 1024 * 1024,
-            'message' => ini_get('memory_limit'),
+            'ok' => $this->iniBytes((string) ini_get('memory_limit')) >= 256 * 1024 * 1024,
+            'message' => (string) ini_get('memory_limit'),
         ];
+
         return $checks;
     }
 
-    private function iniBytes(string $key): int
+    private function iniBytes(string $value): int
     {
-        $v = trim((string) ini_get($key));
-        if ($v === '-1') return PHP_INT_MAX;
-        $unit = strtolower(substr($v, -1));
-        $num = (int) $v;
+        $value = trim($value);
+
+        if ($value === '-1') {
+            return PHP_INT_MAX;
+        }
+
+        $unit = strtolower(substr($value, -1));
+        $number = (int) $value;
+
         return match ($unit) {
-            'g' => $num * 1024 * 1024 * 1024,
-            'm' => $num * 1024 * 1024,
-            'k' => $num * 1024,
-            default => (int) $v,
+            'g' => $number * 1024 * 1024 * 1024,
+            'm' => $number * 1024 * 1024,
+            'k' => $number * 1024,
+            default => (int) $value,
         };
     }
 
-    public function configure(Request $request)
+    private function currentNonce(Request $request): string
     {
-        if ($this->isLocked()) abort(404);
+        $stored = $request->session()->get('install_nonce');
 
-        $data = $request->validate([
-            'db_host' => 'required|string',
-            'db_port' => 'required|integer',
-            'db_database' => 'required|string',
-            'db_username' => 'required|string',
-            'db_password' => 'nullable|string',
-            'smtp_host' => 'nullable|string',
-            'smtp_port' => 'nullable|integer',
-            'smtp_username' => 'nullable|string',
-            'smtp_password' => 'nullable|string',
-            'smtp_encryption' => 'nullable|string',
+        if (
+            is_array($stored)
+            && is_string($stored['value'] ?? null)
+            && is_int($stored['expires_at'] ?? null)
+            && $stored['expires_at'] > time()
+        ) {
+            return $stored['value'];
+        }
+
+        return $this->issueNonce($request);
+    }
+
+    private function issueNonce(Request $request): string
+    {
+        $value = bin2hex(random_bytes(32));
+        $ttl = max(60, (int) config('installer.nonce_ttl_seconds', 3600));
+
+        $request->session()->put('install_nonce', [
+            'value' => $value,
+            'expires_at' => time() + $ttl,
         ]);
 
-        // Secure .env writing with injection prevention
-        $envPath = base_path('.env');
-        $identityKey = bin2hex(random_bytes(32));
-        $hmacKey = bin2hex(random_bytes(32));
-
-        // Build env lines with proper quoting - escape any % or backquote in values
-        $dbPassword = addcslashes($data['db_password'] ?? '', "\x00..\x1f\\\\");
-        $smtpPassword = addcslashes($data['smtp_password'] ?? '', "\x00..\x1f\\\\");
-
-        $lines = [
-            'APP_NAME="RT RW Digital"',
-            'APP_ENV=production',
-            'APP_DEBUG=false',
-            'APP_URL=' . ($data['db_host'] ? 'https://' . $data['db_host'] : 'http://localhost'),
-            'APP_KEY=',
-            'DB_CONNECTION=mysql',
-            'DB_HOST=' . $data['db_host'],
-            'DB_PORT=' . (string) $data['db_port'],
-            'DB_DATABASE=' . $data['db_database'],
-            'DB_USERNAME=' . $data['db_username'],
-            'DB_PASSWORD=' . ($data['db_password'] ?? ''),
-        ];
-
-        if (! empty($data['smtp_host'])) {
-            $lines[] = 'MAIL_MAILER=smtp';
-            $lines[] = 'MAIL_HOST=' . $data['smtp_host'];
-            $lines[] = 'MAIL_PORT=' . ($data['smtp_port'] ?? '587');
-            $lines[] = 'MAIL_USERNAME=' . ($data['smtp_username'] ?? '');
-            $lines[] = 'MAIL_PASSWORD=' . ($data['smtp_password'] ?? '');
-            $lines[] = 'MAIL_ENCRYPTION=' . ($data['smtp_encryption'] ?? 'tls');
-        }
-
-        $lines[] = 'IDENTITY_ENCRYPTION_KEY=' . $identityKey;
-        $lines[] = 'IDENTITY_HMAC_KEY=' . $hmacKey;
-
-        // Write atomically: temp file, chmod, rename
-        $tmpPath = $envPath . '.tmp.' . uniqid('', true);
-        $written = file_put_contents($tmpPath, implode("\n", $lines) . "\n");
-        if ($written === false) {
-            abort(500, 'Gagal menulis file konfigurasi sementara');
-        }
-        if (! chmod($tmpPath, 0600)) {
-            unlink($tmpPath);
-            abort(500, 'Gagal menetapkan permission file');
-        }
-        if (rename($tmpPath, $envPath) === false) {
-            // try to clean up
-            unlink($tmpPath);
-            abort(500, 'Gagal menyimpan konfigurasi');
-        }
-
-        // Generate APP_KEY after .env is written
-        Artisan::call('key:generate', ['--force' => true]);
-
-        // Verify DB connection and identity after config
-        $this->verifyDatabaseIdentity();
-
-        return response()->json(['status' => 'configured']);
+        return $value;
     }
 
-    private function verifyDatabaseIdentity()
+    private function consumeNonce(Request $request, mixed $candidate): bool
     {
-        $pdo = DB::connection('mysql')->getPdo();
-        $version = $pdo->query('SELECT VERSION()')->fetchColumn();
-        $comment = $pdo->query("SELECT @@version_comment")->fetchColumn();
+        $stored = $request->session()->get('install_nonce');
 
-        // Validate connection name
-        $connCheck = DatabaseServerValidator::validateConnectionName('mysql');
-        if (! $connCheck['ok']) {
-            // This shouldn't happen since we set it, but log
-            return;
+        if (! is_array($stored) || ! isset($stored['value'], $stored['expires_at'])) {
+            return false;
         }
 
-        // Validate server identity
-        $identityCheck = DatabaseServerValidator::validateServerIdentity($version, $comment);
-        if (! $identityCheck['ok']) {
-            // Rollback or fail - database not supported
-            // We cannot proceed if MySQL not validated
-            throw new \RuntimeException('Server identitas database tidak valid: ' . $identityCheck['message']);
+        $request->session()->forget('install_nonce');
+
+        if ((int) $stored['expires_at'] <= time()) {
+            return false;
         }
 
-        // Validate minimum version
-        $versionCheck = DatabaseServerValidator::validateMinimumVersion($version, $comment);
-        if (! $versionCheck['ok']) {
-            throw new \RuntimeException('Versi MySQL tidak memenuhi minimum: ' . $versionCheck['message']);
+        if (! is_string($candidate) || ! hash_equals((string) $stored['value'], $candidate)) {
+            return false;
         }
 
-        // Validate database target - check actual database name
-        $dbName = $pdo->query('SELECT DATABASE()')->fetchColumn();
-        $configuredDb = config('database.connections.mysql.database');
-        if ($configuredDb === 'rt_rw_digital') {
-            throw new \RuntimeException('Target database development (rt_rw_digital) ditolak untuk instalasi produksi');
-        }
-
-        // Verify actual DB matches configured
-        if ($dbName && $configuredDb && $dbName !== $configuredDb) {
-            throw new \RuntimeException("Database aktif '{$dbName}' tidak sesuai DB_DATABASE '{$configuredDb}'");
-        }
+        return true;
     }
 
-    public function verifyConnection(Request $request)
+    private function invalidNonceResponse(): JsonResponse
     {
-        if ($this->isLocked()) abort(404);
-
-        $data = $request->validate([
-            'db_host' => 'required|string',
-            'db_port' => 'required|integer',
-            'db_database' => 'required|string',
-            'db_username' => 'required|string',
-            'db_password' => 'nullable|string',
-        ]);
-
-        // Test connection
-        try {
-            $pdo = new \PDO(
-                "mysql:host={$data['db_host']};port={$data['db_port']};dbname={$data['db_database']}",
-                $data['db_username'],
-                $data['db_password'] ?? '',
-                [
-                    \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
-                    \PDO::ATTR_EMULATE_PREPARES => false,
-                ]
-            );
-            // Test simple query
-            $pdo->query('SELECT 1');
-            return response()->json(['status' => 'connected']);
-        } catch (\PDOException $e) {
-            return response()->json(['status' => 'failed', 'message' => $e->getMessage()], 422);
-        }
+        return response()->json([
+            'status' => 'invalid_nonce',
+            'message' => 'Nonce instalasi tidak valid atau sudah digunakan. Muat ulang halaman installer.',
+        ], 403);
     }
 
-    public function createAdmin(Request $request)
+    private function lockedResponse(): JsonResponse
     {
-        if ($this->isLocked()) abort(404);
-
-        // Rate limit per IP
-        $limiter = rate_limit('install-admin', 5, 60);
-        if ($limiter->tooMany()) {
-            return response()->json(['status' => 'rate_limited'], 429);
-        }
-
-        $data = $request->validate([
-            'username' => 'required|string|min:3|max:60|regex:/^[A-Za-z0-9._-]+$/',
-            'email' => 'required|email',
-            'password' => 'required|string|min:8|confirmed',
-            'rw_code' => 'required|string|exists:rws,code',
-        ]);
-
-        // Use transaction for consistent creation
-        return DB::transaction(function () use ($data) {
-            // Re-validate DB identity within transaction
-            $this->verifyDatabaseIdentity();
-
-            // Run migrations non-destructively
-            $migrateExit = Artisan::call('migrate', ['--force' => true]);
-            if ($migrateExit !== 0) {
-                throw new \RuntimeException('Migrasi gagal dengan exit code: ' . $migrateExit);
-            }
-
-            // Run RoleSeeder only
-            $seedExit = Artisan::call('db:seed', ['--class' => 'RoleSeeder', '--force' => true]);
-            if ($seedExit !== 0) {
-                throw new \RuntimeException('Seeder gagal dengan exit code: ' . $seedExit);
-            }
-
-            // Create user with username (not name)
-            $hashedPassword = Hash::make($data['password']);
-
-            $user = User::create([
-                'username' => $data['username'],
-                'email' => $data['email'],
-                'password' => $hashedPassword,
-                'account_status' => User::ACCOUNT_STATUSES[1], // active
-            ]);
-
-            // Assign KETUA_RW role with rw_id
-            $role = Role::where('code', 'ketua_rw')->firstOrFail();
-            UserRole::create([
-                'user_id' => $user->id,
-                'role_id' => $role->id,
-                'rw_id' => Rw::where('code', $data['rw_code'])->value('id'),
-                'rt_id' => null,
-                'assignment_status' => 'active',
-                'valid_from' => now(),
-            ]);
-
-            // Create Rw record (the Rw model, not RwProfile)
-            $rw = Rw::create([
-                'code' => $data['rw_code'],
-                'name' => $data['rw_code'], // or could use a label
-                'is_active' => true,
-            ]);
-
-            // Link user to RW via user model relationship if needed
-            // User has household_id FK; for installer we set based on RW
-            // But per task: use existing service/relationship
-
-            // Create final lock after everything successful
-            $this->createLock();
-
-            return ['status' => 'installed', 'user_id' => $user->id, 'rw_id' => $rw->id];
-        });
-    }
-
-    private function createLock(): void
-    {
-        // Use atomic create with exclusive lock
-        $dir = dirname($this->lockPath);
-        if (! is_dir($dir)) {
-            mkdir($dir, 0700, true);
-        }
-        $fp = fopen($this->lockPath, 'x'); // create only if not exists
-        if ($fp === false) {
-            // Lock already exists (race condition)
-            return;
-        }
-        fwrite($fp, (string) time());
-        fflush($fp);
-        fclose($fp);
-        chmod($this->lockPath, 0600);
+        return response()->json([
+            'status' => 'terkunci',
+            'message' => 'Proses instalasi lain sedang berjalan.',
+        ], 409);
     }
 }

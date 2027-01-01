@@ -87,6 +87,7 @@ Prasyarat: **MySQL 8.0.16+ terpasang**, `IDENTITY_ENCRYPTION_KEY` & `IDENTITY_HM
 
 ### 1E. Web Installer (SYS-01..06)
 - Route `/install` Laravel + lock file + nonce; compatibility check; tulis `.env` (600); runner migrasi/seeder terbatas; Ketua RW pertama; profil RW; lock atomik; 404/403 setelah lock.
+- **Status (1 Januari 2027):** diimplementasikan pada branch `feat/phase-1e-web-installer` (PR #21 terbuka, belum di-merge). `InstallController` (`show`, `compat`, `configure`, `verifyConnection`, `createAdmin`), route bernama `install.*` dengan `throttle:install`, `BootstrapInstaller` untuk fresh install tanpa `APP_KEY`/tabel `sessions`, validasi database MySQL resmi via `DatabaseServerValidator`, `EnvFileWriter` atomik 0600, `InstallerLock` (lock proses + lock final), nonce single-use ber-TTL, `Rw` + akun Ketua RW + `UserRole` dalam transaksi. Test terfokus installer 34 lulus, 0 incomplete; full suite 841 tes / 8851 assertion lulus; tanpa migration/tabel baru; dev DB tidak disentuh.
 - **Exit:** uji instalasi bersih (PRD §7.14 & §13.8) lulus; kegagalan tengah proses dapat diulang tanpa duplikat.
 
 Urutan aman: **1A → 1B → 1C → 1D → 1E** (installer memakai semuanya).

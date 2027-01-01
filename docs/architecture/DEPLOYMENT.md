@@ -1,6 +1,6 @@
 # DEPLOYMENT — LAMP/LEMP (Production)
 
-**Status:** baseline Phase 0. Installer web (`/install`) diimplementasikan Phase 1; contoh konfigurasi
+**Status:** baseline Phase 0; Web Installer Phase 1E tersedia di `/install` (Laravel, terkunci 404 setelah instalasi selesai). Contoh konfigurasi
 web server di `deploy/apache/rt-rw-digital.conf` dan `deploy/nginx/rt-rw-digital.conf` adalah titik awal
 yang **harus diuji di server staging** sebelum produksi.
 
@@ -56,6 +56,16 @@ php artisan config:cache && php artisan route:cache
 chmod 600 .env
 # storage/ & bootstrap/cache/ dapat ditulis user PHP-FPM
 ```
+
+### 3.2a Instalasi pertama melalui Web Installer (Phase 1E, SYS-01..06)
+
+- Siapkan `apps/api/.env` minimal: `APP_ENV=production`, `APP_DEBUG=false`, `DB_CONNECTION=mysql`, kredensial database, `SESSION_DRIVER=database`, lalu arahkan `/install` ke Laravel (lihat 3.3).
+- Buka `https://<domain>/install`. Alur: compatibility check → konfigurasi database/aplikasi (`APP_URL`, SMTP opsional) → tes koneksi → pembuatan akun Ketua RW + profil RW → lock.
+- Installer memvalidasi MySQL resmi (allowlist `@@version_comment`) minimum 8.0.16, menolak MariaDB/Percona/fork, serta menolak target `rt_rw_digital` dan `rt_rw_digital_test`. Koneksi diuji memakai parameter formulir sebelum `.env` final ditulis.
+- `.env` ditulis atomik (permission 0600) dengan `APP_KEY`, `IDENTITY_ENCRYPTION_KEY`, `IDENTITY_HMAC_KEY` yang dihasilkan terpisah; password tidak pernah ditampilkan ulang. Lock proses dan lock final disimpan di luar web root (`apps/.install.lock*`); setelah lock final semua route `/install*` mengembalikan 404.
+- Saat APP_KEY belum ada dan tabel `sessions` belum dibuat, route installer memakai bootstrap terisolasi (kunci sementara 0600 di `storage/framework/installer.key` dan session file khusus installer). Request non-installer tidak terpengaruh.
+- Installer hanya menjalankan `migrate --force` non-destruktif dan `RoleSeeder` (7 role MVP). Tidak ada `migrate:fresh`/`db:wipe`.
+- Setelah selesai, jalankan `php artisan config:cache` (atau biarkan installer membersihkan config cache) dan verifikasi `/install` mengembalikan 404.
 
 ### 3.3 Web server
 

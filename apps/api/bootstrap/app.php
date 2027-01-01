@@ -2,6 +2,7 @@
 
 use App\Exceptions\ApiException;
 use App\Http\Middleware\AssignRequestId;
+use App\Http\Middleware\BootstrapInstaller;
 use App\Http\Middleware\EnsureAccountIsActive;
 use App\Http\Middleware\EnsurePasswordChanged;
 use App\Support\ApiResponse;
@@ -23,6 +24,10 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Bootstrap terisolasi untuk route installer (fresh install tanpa
+        // APP_KEY dan tanpa tabel sessions). Berlaku hanya untuk path /install.
+        $middleware->prepend(BootstrapInstaller::class);
+
         // Laravel Sanctum SPA (cookie/session, satu top-level domain — ADR-0001):
         // menambahkan EnsureFrontendRequestsAreStateful ke grup middleware `api`
         // sehingga request dari domain frontend (SANCTUM_STATEFUL_DOMAINS) memakai
