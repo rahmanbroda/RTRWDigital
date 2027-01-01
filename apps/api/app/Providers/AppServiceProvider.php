@@ -2,12 +2,26 @@
 
 namespace App\Providers;
 
+use App\Models\DataImportBatch;
+use App\Models\House;
 use App\Models\Household;
 use App\Models\KkClaim;
+use App\Models\Resident;
+use App\Models\ResidentDocument;
+use App\Models\ResidentEvent;
+use App\Models\Rt;
+use App\Models\Rw;
 use App\Models\StoredFile;
 use App\Models\User;
+use App\Policies\DataImportBatchPolicy;
 use App\Policies\HouseholdPolicy;
+use App\Policies\HousePolicy;
 use App\Policies\KkClaimPolicy;
+use App\Policies\ResidentDocumentPolicy;
+use App\Policies\ResidentEventPolicy;
+use App\Policies\ResidentPolicy;
+use App\Policies\RtPolicy;
+use App\Policies\RwPolicy;
 use App\Policies\StoredFilePolicy;
 use App\Policies\UserPolicy;
 use Illuminate\Database\Eloquent\Model;
@@ -43,5 +57,12 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Household::class, HouseholdPolicy::class);
         Gate::policy(KkClaim::class, KkClaimPolicy::class);
         Gate::policy(StoredFile::class, StoredFilePolicy::class);
+        Gate::policy(Rw::class, RwPolicy::class);
+        Gate::policy(Rt::class, RtPolicy::class);
+        Gate::policy(House::class, HousePolicy::class);
+        Gate::policy(Resident::class, ResidentPolicy::class);
+        Gate::policy(ResidentEvent::class, ResidentEventPolicy::class);
+        Gate::policy(ResidentDocument::class, ResidentDocumentPolicy::class);
+        Gate::policy(DataImportBatch::class, DataImportBatchPolicy::class);
     }
 }

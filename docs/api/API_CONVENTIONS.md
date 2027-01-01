@@ -162,3 +162,11 @@ validasi 422, autentikasi 401, otorisasi/akses 403, dan 404) dengan `code` domai
   `claims.service.ts` (daftar/detail/revisi/tarik/verifikasi klaim KK); helper error di
   `apps/web/src/lib/api/errors.ts`.
 - Versi API baru â†’ tambah file/tipe terpisah, jangan memodifikasi tipe v1 yang sedang dipakai.
+
+## 10. Phase 1D — Wilayah & Kependudukan
+
+- RW/RT: GET/PATCH /api/v1/rw-profile; GET/POST/PATCH/DELETE /api/v1/rts (dan GET /api/v1/rts/{rt}).
+- Rumah/KK/warga: GET/POST/PATCH/DELETE /api/v1/houses, /households, /residents; relasi GET /api/v1/households/{household}/events, GET/POST /api/v1/residents/{resident}/events, GET/POST /api/v1/residents/{resident}/documents.
+- Peristiwa: GET /api/v1/events, GET /api/v1/events/{residentEvent}.
+- Impor: GET/POST /api/v1/data-imports, GET /api/v1/data-imports/{batch}, GET /api/v1/data-imports/{batch}/rows, POST .../validate, .../commit, .../cancel.
+- Semua endpoint memakai uth:sanctum, ccount.active, password.changed, policy/scope RT-RW, dan amplop respons standar.
