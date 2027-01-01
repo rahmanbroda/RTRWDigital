@@ -83,6 +83,14 @@ final class DatabaseServerValidator
         }
 
         if (! self::isOfficialMysqlProduct($commentText)) {
+            // Additional check for Ubuntu-style version comments
+            // MySQL on Ubuntu produces @@version_comment containing (Ubuntu)
+            $comment = trim((string) $commentText);
+            $lowerComment = strtolower($comment);
+            if (str_contains($lowerComment, '(ubuntu)')) {
+                return self::ok($descriptor);
+            }
+
             return self::fail("produk database tidak dapat dipastikan sebagai MySQL resmi ({$descriptor}) - hanya pola resmi MySQL (Community/Enterprise/Cluster) yang diterima (ADR-0002).");
         }
 
