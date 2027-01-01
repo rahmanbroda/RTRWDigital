@@ -368,6 +368,32 @@ class ResidentDocumentTest extends TestCase
         }
     }
 
+    public function test_document_upload_audit_uses_resident_rw_and_rt_scope(): void
+    {
+        $ctx = $this->makePhase1DContext();
+        $member = $ctx['memberA1'];
+        $upload = $this->makeUpload('ktp-audit.pdf', $this->pdfBytes('AUDIT-SCOPE-MARKER'));
+
+        $response = $this->actingAsUser($ctx['ketuaRtA1'])
+            ->postJson("/api/v1/residents/{$member->getKey()}/documents", [
+                'file' => $upload,
+                'document_type' => 'ktp',
+                'document_date' => '2026-02-01',
+            ], ['Accept' => 'application/json'])
+            ->assertCreated();
+
+        $documentId = (int) $response->json('data.id');
+        $audit = DB::table('audit_logs')
+            ->where('action', 'resident_document.uploaded')
+            ->where('entity_id', $documentId)
+            ->first();
+
+        $this->assertNotNull($audit);
+        $this->assertSame((int) $ctx['rwA']->getKey(), (int) $audit->rw_id);
+        $this->assertSame((int) $ctx['rtA1']->getKey(), (int) $audit->rt_id);
+        $this->assertSame((int) $ctx['ketuaRtA1']->getKey(), (int) $audit->user_id);
+    }
+
     private function makeUpload(string $name, string $bytes): UploadedFile
     {
         $path = tempnam(sys_get_temp_dir(), 'phase1d_doc_');

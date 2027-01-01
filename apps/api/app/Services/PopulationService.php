@@ -198,12 +198,17 @@ class PopulationService
             }
 
             $updates = [];
+            $identityFieldsChanged = [];
 
             if (array_key_exists('kk_number', $data)) {
                 $kkIdentity = $this->identity->identity((string) $data['kk_number']);
                 $this->assertKkUnique((int) $locked->rw_id, $kkIdentity['hmac'], (int) $locked->getKey());
                 $updates['kk_number_ciphertext'] = $kkIdentity['ciphertext'];
                 $updates['kk_number_hmac'] = $kkIdentity['hmac'];
+
+                if ($locked->kk_number_hmac !== $kkIdentity['hmac']) {
+                    $identityFieldsChanged[] = 'kk_number';
+                }
             }
 
             foreach (['household_status', 'address_override', 'notes'] as $field) {
@@ -240,6 +245,16 @@ class PopulationService
                 $this->applyHeadChange($locked, $data['head_resident_id']);
             }
 
+            $after = [
+                'household_status' => $locked->household_status,
+                'house_id' => $locked->house_id !== null ? (int) $locked->house_id : null,
+                'head_resident_id' => $locked->head_resident_id !== null ? (int) $locked->head_resident_id : null,
+            ];
+
+            if ($identityFieldsChanged !== []) {
+                $after['identity_fields_changed'] = $identityFieldsChanged;
+            }
+
             $this->audit->write(
                 'household.updated',
                 'households',
@@ -248,11 +263,7 @@ class PopulationService
                 (int) $locked->rw_id,
                 (int) $locked->rt_id,
                 $before,
-                [
-                    'household_status' => $locked->household_status,
-                    'house_id' => $locked->house_id !== null ? (int) $locked->house_id : null,
-                    'head_resident_id' => $locked->head_resident_id !== null ? (int) $locked->head_resident_id : null,
-                ],
+                $after,
                 $request,
             );
 
@@ -496,21 +507,31 @@ class PopulationService
             }
 
             $updates = [];
+            $identityFieldsChanged = [];
 
             if (array_key_exists('nik', $data)) {
                 if ($data['nik'] === null) {
                     $updates['nik_ciphertext'] = null;
                     $updates['nik_hmac'] = null;
+
+                    if ($locked->nik_hmac !== null) {
+                        $identityFieldsChanged[] = 'nik';
+                    }
                 } else {
                     $nikIdentity = $this->identity->identity((string) $data['nik']);
                     $this->assertNikUnique((int) $locked->rw_id, $nikIdentity['hmac'], (int) $locked->getKey());
                     $updates['nik_ciphertext'] = $nikIdentity['ciphertext'];
                     $updates['nik_hmac'] = $nikIdentity['hmac'];
+
+                    if ($locked->nik_hmac !== $nikIdentity['hmac']) {
+                        $identityFieldsChanged[] = 'nik';
+                    }
                 }
             }
 
             if (array_key_exists('phone', $data)) {
                 $phone = $this->encodePhone($data['phone']);
+                $newPhoneHmac = $phone === null ? null : $phone['hmac'];
 
                 if ($phone === null) {
                     $updates['phone_ciphertext'] = null;
@@ -518,6 +539,10 @@ class PopulationService
                 } else {
                     $updates['phone_ciphertext'] = $phone['ciphertext'];
                     $updates['phone_hmac'] = $phone['hmac'];
+                }
+
+                if ($locked->phone_hmac !== $newPhoneHmac) {
+                    $identityFieldsChanged[] = 'phone';
                 }
             }
 
@@ -597,6 +622,16 @@ class PopulationService
                 }
             }
 
+            $after = [
+                'household_id' => $locked->household_id !== null ? (int) $locked->household_id : null,
+                'resident_status' => $locked->resident_status,
+                'is_household_head' => (bool) $locked->is_household_head,
+            ];
+
+            if ($identityFieldsChanged !== []) {
+                $after['identity_fields_changed'] = array_values(array_unique($identityFieldsChanged));
+            }
+
             $this->audit->write(
                 'resident.updated',
                 'residents',
@@ -605,11 +640,7 @@ class PopulationService
                 (int) $locked->rw_id,
                 (int) $targetHousehold->rt_id,
                 $before,
-                [
-                    'household_id' => $locked->household_id !== null ? (int) $locked->household_id : null,
-                    'resident_status' => $locked->resident_status,
-                    'is_household_head' => (bool) $locked->is_household_head,
-                ],
+                $after,
                 $request,
             );
 

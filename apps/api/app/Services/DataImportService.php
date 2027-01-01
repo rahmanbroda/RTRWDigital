@@ -533,7 +533,7 @@ class DataImportService
     {
         $driverCode = $e->errorInfo[1] ?? null;
 
-        return $driverCode === 1062 || (string) $e->getCode() === '23000';
+        return $driverCode === 1062;
     }
 
     /**

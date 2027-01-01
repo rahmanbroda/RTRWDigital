@@ -8,6 +8,7 @@ use App\Exceptions\ApiException;
 use App\Models\Resident;
 use App\Models\ResidentDocument;
 use App\Models\ResidentEvent;
+use App\Models\Rt;
 use App\Models\StoredFile;
 use App\Models\User;
 use Illuminate\Http\Request;
@@ -75,6 +76,37 @@ class ResidentDocumentService
             throw ApiException::unprocessable('Warga sudah dihapus.');
         }
 
+        $residentFresh->loadMissing('household');
+        $household = $residentFresh->household;
+
+        $rwId = (int) $residentFresh->rw_id;
+        $rtId = null;
+
+        if ($household !== null) {
+            if ((int) $household->rw_id !== $rwId) {
+                throw ApiException::unprocessable(
+                    'Data warga tidak konsisten dengan wilayah RW.',
+                    ['rw_id' => ['RW KK tidak sesuai dengan warga.']],
+                    'INCONSISTENT_SCOPE',
+                );
+            }
+
+            $rt = Rt::query()
+                ->whereKey($household->rt_id)
+                ->where('rw_id', $rwId)
+                ->first();
+
+            if ($rt === null) {
+                throw ApiException::unprocessable(
+                    'Data warga tidak konsisten dengan wilayah RT/RW.',
+                    ['rt_id' => ['RT KK tidak berada pada RW yang sama.']],
+                    'INCONSISTENT_SCOPE',
+                );
+            }
+
+            $rtId = (int) $rt->getKey();
+        }
+
         $eventId = isset($data['resident_event_id']) && $data['resident_event_id'] !== null
             ? (int) $data['resident_event_id']
             : null;
@@ -92,7 +124,7 @@ class ResidentDocumentService
         $stored = $this->storedFiles->store($file, $actor, 'sensitive');
 
         try {
-            $document = DB::transaction(function () use ($actor, $residentFresh, $stored, $eventId, $data, $request): ResidentDocument {
+            $document = DB::transaction(function () use ($actor, $residentFresh, $stored, $eventId, $data, $request, $rwId, $rtId): ResidentDocument {
                 $document = ResidentDocument::create([
                     'resident_id' => $residentFresh->getKey(),
                     'resident_event_id' => $eventId,
@@ -110,8 +142,8 @@ class ResidentDocumentService
                     'resident_documents',
                     (int) $document->getKey(),
                     $actor,
-                    (int) $residentFresh->rw_id,
-                    null,
+                    $rwId,
+                    $rtId,
                     [],
                     [
                         'resident_id' => (int) $residentFresh->getKey(),

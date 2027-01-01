@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Models\Household;
+use App\Models\Resident;
 use App\Services\IdentityService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -227,6 +228,161 @@ class PopulationCrudTest extends TestCase
             ->assertJsonPath('code', 'HOUSEHOLD_INACTIVE');
 
         $this->assertDatabaseHas('audit_logs', ['action' => 'household.updated', 'entity_id' => $household->getKey()]);
+    }
+
+    public function test_resident_update_audits_identity_changes_without_values(): void
+    {
+        $ctx = $this->makePhase1DContext();
+        $created = $this->actingAsUser($ctx['ketuaRtA1'])
+            ->postJson('/api/v1/residents', [
+                'household_id' => $ctx['householdA1']->getKey(),
+                'nik' => $this->uniqueDigits(16),
+                'full_name' => 'Warga Audit',
+                'phone' => '0812-1234-5678',
+            ])
+            ->assertCreated();
+
+        $residentId = (int) $created->json('data.id');
+        $resident = Resident::query()->findOrFail($residentId);
+        $old = DB::table('residents')->where('id', $resident->getKey())->first();
+        $newNik = $this->uniqueDigits(16);
+        $newPhone = '0812-9999-0000';
+
+        $this->actingAsUser($ctx['ketuaRtA1'])
+            ->patchJson("/api/v1/residents/{$residentId}", [
+                'nik' => $newNik,
+                'phone' => $newPhone,
+            ])
+            ->assertOk();
+
+        $after = DB::table('residents')->where('id', $residentId)->first();
+        $audit = DB::table('audit_logs')
+            ->where('action', 'resident.updated')
+            ->where('entity_id', $residentId)
+            ->latest('id')
+            ->first();
+
+        $this->assertNotNull($audit);
+        $this->assertSame((int) $ctx['ketuaRtA1']->getKey(), (int) $audit->user_id);
+        $this->assertSame((int) $ctx['rwA']->getKey(), (int) $audit->rw_id);
+        $this->assertSame((int) $ctx['rtA1']->getKey(), (int) $audit->rt_id);
+
+        $afterData = json_decode((string) $audit->after_data, true);
+        $this->assertIsArray($afterData);
+        $this->assertSame(['nik', 'phone'], $afterData['identity_fields_changed'] ?? null);
+
+        foreach ([$old->nik_ciphertext, $old->nik_hmac, $old->phone_ciphertext, $old->phone_hmac, $after->nik_ciphertext, $after->nik_hmac, $after->phone_ciphertext, $after->phone_hmac] as $secret) {
+            $this->assertNotNull($secret);
+            $this->assertStringNotContainsString((string) $secret, (string) $audit->before_data);
+            $this->assertStringNotContainsString((string) $secret, (string) $audit->after_data);
+        }
+
+        $this->assertStringNotContainsString($newNik, (string) $audit->before_data);
+        $this->assertStringNotContainsString($newNik, (string) $audit->after_data);
+        $this->assertStringNotContainsString($newPhone, (string) $audit->before_data);
+        $this->assertStringNotContainsString($newPhone, (string) $audit->after_data);
+    }
+
+    public function test_resident_phone_clear_audits_phone_change_without_values(): void
+    {
+        $ctx = $this->makePhase1DContext();
+        $phone = '0812-1111-2222';
+        $created = $this->actingAsUser($ctx['ketuaRtA1'])
+            ->postJson('/api/v1/residents', [
+                'household_id' => $ctx['householdA1']->getKey(),
+                'nik' => $this->uniqueDigits(16),
+                'full_name' => 'Warga Telepon',
+                'phone' => $phone,
+            ])
+            ->assertCreated();
+
+        $this->assertIsString($created->json('data.maskedPhone'));
+
+        $residentId = (int) $created->json('data.id');
+        $old = DB::table('residents')->where('id', $residentId)->first();
+
+        $this->actingAsUser($ctx['ketuaRtA1'])
+            ->patchJson("/api/v1/residents/{$residentId}", ['phone' => null])
+            ->assertOk();
+
+        $after = DB::table('residents')->where('id', $residentId)->first();
+        $audit = DB::table('audit_logs')
+            ->where('action', 'resident.updated')
+            ->where('entity_id', $residentId)
+            ->latest('id')
+            ->first();
+
+        $this->assertNotNull($audit);
+        $afterData = json_decode((string) $audit->after_data, true);
+        $this->assertIsArray($afterData);
+        $this->assertSame(['phone'], $afterData['identity_fields_changed'] ?? null);
+        $this->assertNull($after->phone_ciphertext);
+        $this->assertNull($after->phone_hmac);
+        $this->assertStringNotContainsString((string) $old->phone_ciphertext, (string) $audit->after_data);
+        $this->assertStringNotContainsString((string) $old->phone_hmac, (string) $audit->after_data);
+        $this->assertStringNotContainsString($phone, (string) $audit->after_data);
+    }
+
+    public function test_household_kk_change_audits_kk_number_without_values(): void
+    {
+        $ctx = $this->makePhase1DContext();
+        $household = $ctx['householdA1']->refresh();
+        $old = DB::table('households')->where('id', $household->getKey())->first();
+        $newKk = $this->uniqueDigits(16);
+
+        $this->actingAsUser($ctx['ketuaRtA1'])
+            ->patchJson("/api/v1/households/{$household->getKey()}", [
+                'kk_number' => $newKk,
+            ])
+            ->assertOk();
+
+        $after = DB::table('households')->where('id', $household->getKey())->first();
+        $audit = DB::table('audit_logs')
+            ->where('action', 'household.updated')
+            ->where('entity_id', $household->getKey())
+            ->latest('id')
+            ->first();
+
+        $this->assertNotNull($audit);
+        $this->assertSame((int) $ctx['ketuaRtA1']->getKey(), (int) $audit->user_id);
+        $this->assertSame((int) $ctx['rwA']->getKey(), (int) $audit->rw_id);
+        $this->assertSame((int) $ctx['rtA1']->getKey(), (int) $audit->rt_id);
+
+        $afterData = json_decode((string) $audit->after_data, true);
+        $this->assertIsArray($afterData);
+        $this->assertSame(['kk_number'], $afterData['identity_fields_changed'] ?? null);
+
+        foreach ([$old->kk_number_ciphertext, $old->kk_number_hmac, $after->kk_number_ciphertext, $after->kk_number_hmac] as $secret) {
+            $this->assertNotNull($secret);
+            $this->assertStringNotContainsString((string) $secret, (string) $audit->before_data);
+            $this->assertStringNotContainsString((string) $secret, (string) $audit->after_data);
+        }
+
+        $this->assertStringNotContainsString($newKk, (string) $audit->after_data);
+    }
+
+    public function test_resident_attribute_change_does_not_report_identity_change(): void
+    {
+        $ctx = $this->makePhase1DContext();
+        $resident = $ctx['memberA1']->refresh();
+
+        $this->actingAsUser($ctx['ownerA1'])
+            ->patchJson("/api/v1/residents/{$resident->getKey()}", [
+                'occupation' => 'Guru',
+                'notes' => 'Catatan tanpa identitas',
+            ])
+            ->assertOk();
+
+        $audit = DB::table('audit_logs')
+            ->where('action', 'resident.updated')
+            ->where('entity_id', $resident->getKey())
+            ->latest('id')
+            ->first();
+
+        $this->assertNotNull($audit);
+        $afterData = json_decode((string) $audit->after_data, true);
+        $this->assertIsArray($afterData);
+        $this->assertArrayNotHasKey('identity_fields_changed', $afterData);
     }
 
     public function test_resident_create_encrypts_identities_masks_payload_and_enforces_head_rules(): void

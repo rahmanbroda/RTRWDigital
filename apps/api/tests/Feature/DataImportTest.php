@@ -10,7 +10,9 @@ use App\Models\House;
 use App\Models\Household;
 use App\Models\Resident;
 use App\Models\Rt;
+use App\Services\DataImportService;
 use App\Services\IdentityService;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -586,6 +588,46 @@ class DataImportTest extends TestCase
             ->postJson("/api/v1/data-imports/{$batchId}/commit")
             ->assertOk()
             ->assertJsonPath('data.importedRows', 1);
+    }
+
+    public function test_duplicate_key_detection_requires_mysql_duplicate_entry(): void
+    {
+        $ctx = $this->makePhase1DContext();
+        $service = app(DataImportService::class);
+        $method = new \ReflectionMethod($service, 'isDuplicateKey');
+        $method->setAccessible(true);
+
+        $duplicate = null;
+        try {
+            DB::table('roles')->insert([
+                'code' => 'ketua_rw',
+                'name' => 'Ketua RW',
+                'is_system' => 1,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        } catch (QueryException $e) {
+            $duplicate = $e;
+        }
+
+        $this->assertInstanceOf(QueryException::class, $duplicate);
+        $this->assertTrue($method->invoke($service, $duplicate));
+
+        $fkViolation = null;
+        try {
+            DB::table('households')->insert([
+                'rw_id' => $ctx['rwA']->getKey(),
+                'rt_id' => 999999,
+                'household_status' => 'active',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        } catch (QueryException $e) {
+            $fkViolation = $e;
+        }
+
+        $this->assertInstanceOf(QueryException::class, $fkViolation);
+        $this->assertFalse($method->invoke($service, $fkViolation));
     }
 
     private function makeCsvUpload(string $name, string $content): UploadedFile
