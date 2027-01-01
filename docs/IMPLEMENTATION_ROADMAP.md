@@ -77,10 +77,12 @@ Prasyarat: **MySQL 8.0.16+ terpasang**, `IDENTITY_ENCRYPTION_KEY` & `IDENTITY_HM
 - [x] **Test & quality gate:** 61 test Phase 1C / 1259 assertion (`AuthFlowTest`, `RegionPolicyTest`, `AccountManagementTest`, `StoredFilePolicyTest`, `StoredFileDownloadTest`, `KkClaimWorkflowTest`, `AssistedAccountTest`, `PasswordResetAuditTest`, `IdentityIntegrationTest`); full suite sequential di `rt_rw_digital_test` (safety guard) **776 tes lulus / 7316 assertion**; Pint, `php -l` 49 file PHP, `composer validate`, `git diff --check` lulus. Tidak ada migration/tabel baru; DB dev `rt_rw_digital` tidak disentuh (tetap 41 tabel / 40 migration `Ran`).
 - [x] **Exit AUT-01..06:** login/logout/sesi, gate ganti sandi, klaim KK existing/new_household, akun bantuan, reset+audit, isolasi RT/RW, dan penolakan akun utama kedua untuk KK yang sama lulus test. **Batasan:** UI pengelolaan akun/role/reset, upload file, keyring rotasi kunci, dan modul Phase 1D belum dibuat.
 
-### 1D. Wilayah, Rumah, KK, Warga, Peristiwa (WRG-01..04, 06..08)
+### 1D. Wilayah, Rumah, KK, Warga, Peristiwa (WRG-01..04, 06..08) ✅ (branch `feat/phase-1d-region-population`)
 - CRUD RW/RT/rumah/KK/warga dengan `rw_id` konsisten & service validasi (kepala KK anggota household sama, rt di bawah rw sama).
 - Impor CSV/Excel bertahap: unggah → `data_import_batches` → validasi baris → pratinjau → komit; tolak duplikat via HMAC.
 - Peristiwa warga; dampak tagihan dieksekusi di Phase 2 (event dicatat + flag).
+- ✅ Frontend terhubung ke `/data` (wilayah, rumah, KK, warga, peristiwa, dokumen, impor).
+- ✅ Test: `RegionCrudTest`, `PopulationCrudTest`, `ResidentEventTest`, `ResidentDocumentTest`, `DataImportTest`, `DataImportSchemaTest`; full suite **801 tes lulus / 8492 assertion**.
 - **Exit:** AC WRG-01..04, WRG-07 lulus; impor campuran invalid/valid bekerja.
 
 ### 1E. Web Installer (SYS-01..06)

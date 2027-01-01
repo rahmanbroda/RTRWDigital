@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Info, LogOut, UserRound } from "lucide-react";
+import { Database, Info, LogOut, UserRound } from "lucide-react";
 import { ChangePasswordForm } from "@/components/auth/change-password-form";
 import { ClaimReviewPanel } from "@/components/claims/claim-review-panel";
 import { MyClaimsSection } from "@/components/claims/my-claims-section";
@@ -176,6 +176,14 @@ export function PortalView() {
                 {role.scope?.rtId ? ` · RT ${role.scope.rtId}` : ""}
               </Badge>
             ))}
+          </div>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button asChild size="sm">
+              <Link href="/data/">
+                <Database aria-hidden="true" />
+                Kelola Data Wilayah & Kependudukan
+              </Link>
+            </Button>
           </div>
         </CardContent>
       </Card>

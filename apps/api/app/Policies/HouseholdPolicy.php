@@ -72,6 +72,85 @@ class HouseholdPolicy
             || $this->isRtAdminIn($actor, (int) $household->rt_id);
     }
 
+    public function viewAny(User $actor): bool
+    {
+        return $actor->isActiveAccount()
+            && $actor->hasRole([
+                Role::CODE_KETUA_RW,
+                Role::CODE_SEKRETARIS_RW,
+                Role::CODE_KETUA_RT,
+                Role::CODE_SEKRETARIS_RT,
+                Role::CODE_BENDAHARA_RT,
+                Role::CODE_WARGA,
+            ]);
+    }
+
+    /**
+     * Buat KK baru. Mengikuti matriks Phase 1D: Sekretaris RW pada scope RW
+     * atau Ketua/Sekretaris RT pada RT tujuan.
+     */
+    public function create(User $actor, ?int $rtId = null): bool
+    {
+        if (! $actor->isActiveAccount() || $rtId === null || $rtId <= 0) {
+            return false;
+        }
+
+        $rt = Rt::query()->find($rtId);
+
+        if ($rt === null) {
+            return false;
+        }
+
+        $rwId = (int) $rt->rw_id;
+
+        if ($this->hasRwRoleIn($actor, Role::CODE_SEKRETARIS_RW, $rwId)) {
+            return true;
+        }
+
+        return $this->isRtAdminIn($actor, (int) $rt->getKey());
+    }
+
+    /**
+     * Ubah KK (dipakai endpoint Phase 1D). Mengikuti matriks: Sekretaris RW,
+     * Ketua/Sekretaris RT pada scope, atau warga untuk KK-nya sendiri
+     * (pembatasan field dilakukan service).
+     */
+    public function manage(User $actor, Household $household): bool
+    {
+        if (! $actor->isActiveAccount() || ! $this->householdIsConsistent($household)) {
+            return false;
+        }
+
+        if ($this->isOwnHousehold($actor, $household)) {
+            return true;
+        }
+
+        return $this->hasRwRoleIn($actor, Role::CODE_SEKRETARIS_RW, (int) $household->rw_id)
+            || $this->isRtAdminIn($actor, (int) $household->rt_id);
+    }
+
+    public function delete(User $actor, Household $household): bool
+    {
+        if (! $actor->isActiveAccount() || ! $this->householdIsConsistent($household)) {
+            return false;
+        }
+
+        return $this->hasRwRoleIn($actor, Role::CODE_SEKRETARIS_RW, (int) $household->rw_id)
+            || $this->isRtAdminIn($actor, (int) $household->rt_id);
+    }
+
+    private function hasRwRoleIn(User $actor, string $roleCode, int $rwId): bool
+    {
+        if ($rwId <= 0) {
+            return false;
+        }
+
+        return $actor->activeAssignmentsQuery($roleCode)
+            ->where('user_roles.rw_id', $rwId)
+            ->whereNull('user_roles.rt_id')
+            ->exists();
+    }
+
     private function isOwnHousehold(User $actor, Household $household): bool
     {
         return $actor->household_id !== null
