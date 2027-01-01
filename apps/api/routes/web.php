@@ -11,9 +11,8 @@ Route::get('/', function () {
     return view('welcome');
 });
 
-$install = new InstallController();
-Route::get('/install', [$install, 'show']);
-Route::get('/install/compat', [$install, 'compat']);
-Route::post('/install/configure', [$install, 'configure']);
-Route::post('/install/verify-connection', [$install, 'verifyConnection']);
-Route::post('/install/admin', [$install, 'createAdmin']);
+Route::get('/install', [InstallController::class, 'show']);
+Route::get('/install/compat', [InstallController::class, 'compat']);
+Route::post('/install/configure', [InstallController::class, 'configure']);
+Route::post('/install/verify-connection', [InstallController::class, 'verifyConnection']);
+Route::post('/install/admin', [InstallController::class, 'createAdmin']);
