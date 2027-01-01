@@ -23,7 +23,13 @@ class InstallerLockTest extends TestCase
     {
         foreach (scandir($this->directory) ?: [] as $item) {
             if ($item !== '.' && $item !== '..') {
-                @unlink($this->directory.DIRECTORY_SEPARATOR.$item);
+                $path = $this->directory.DIRECTORY_SEPARATOR.$item;
+
+                if (is_dir($path)) {
+                    @rmdir($path);
+                } else {
+                    @unlink($path);
+                }
             }
         }
 
@@ -61,6 +67,25 @@ class InstallerLockTest extends TestCase
         $this->assertTrue($recovery->acquireProcessLock());
     }
 
+    public function test_expired_lock_owner_cannot_release_a_replacement_lock(): void
+    {
+        config(['installer.process_lock_ttl_seconds' => 1]);
+
+        $previousOwner = InstallerLock::fromConfig();
+        $this->assertTrue($previousOwner->acquireProcessLock());
+        touch($previousOwner->activePath(), time() - 10);
+
+        $newOwner = InstallerLock::fromConfig();
+        $this->assertTrue($newOwner->acquireProcessLock());
+
+        $previousOwner->releaseProcessLock();
+
+        $this->assertTrue($newOwner->isProcessLocked());
+
+        $newOwner->releaseProcessLock();
+        $this->assertFalse($newOwner->isProcessLocked());
+    }
+
     public function test_final_lock_is_atomic_and_never_overwritten(): void
     {
         $lock = InstallerLock::fromConfig();
@@ -69,5 +94,14 @@ class InstallerLockTest extends TestCase
         $this->assertTrue($lock->isFinal());
         $this->assertFalse($lock->createFinalLock());
         $this->assertFalse($lock->acquireProcessLock());
+    }
+
+    public function test_final_lock_creation_fails_for_a_blocked_destination(): void
+    {
+        $lock = InstallerLock::fromConfig();
+        mkdir($lock->finalPath());
+
+        $this->assertFalse($lock->createFinalLock());
+        $this->assertTrue(is_dir($lock->finalPath()));
     }
 }

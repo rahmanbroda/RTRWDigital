@@ -10,11 +10,20 @@ use App\Services\AuthService;
 use App\Support\Installer\DatabaseConnectionFailed;
 use App\Support\Installer\DatabaseInspector;
 use App\Support\Installer\InstallerLock;
+use Database\Seeders\RoleSeeder;
 use Dotenv\Dotenv;
+use Illuminate\Contracts\Encryption\Encrypter;
+use Illuminate\Database\Connection;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request as HttpRequest;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Testing\TestResponse;
 use Tests\Support\Phase1CFixtures;
+use Tests\Support\TestDatabaseSafetyGuard;
 use Tests\TestCase;
 
 class InstallerTest extends TestCase
@@ -27,6 +36,29 @@ class InstallerTest extends TestCase
     /** @var object|null */
     private $fakeInspector = null;
 
+    private ?string $lastSessionId = null;
+
+    private ?Connection $lifecycleTransaction = null;
+
+    public function call($method, $uri, $parameters = [], $cookies = [], $files = [], $server = [], $content = null)
+    {
+        $response = parent::call($method, $uri, $parameters, $cookies, $files, $server, $content);
+        $cookieName = (string) config('session.cookie');
+
+        foreach ($response->baseResponse->headers->getCookies() as $cookie) {
+            if ($cookie->getName() === $cookieName) {
+                $this->withUnencryptedCookie($cookieName, $cookie->getValue());
+
+                if (! InstallerLock::fromConfig()->isFinal()) {
+                    $decrypted = $response->getCookie($cookieName);
+                    $this->lastSessionId = $decrypted?->getValue();
+                }
+            }
+        }
+
+        return $response;
+    }
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -34,16 +66,18 @@ class InstallerTest extends TestCase
         $this->tempDir = sys_get_temp_dir().DIRECTORY_SEPARATOR.'rtrw-installer-'.bin2hex(random_bytes(8));
         mkdir($this->tempDir, 0700, true);
 
-        config([
-            'installer.env_path' => $this->tempDir.DIRECTORY_SEPARATOR.'.env',
-            'installer.lock_dir' => $this->tempDir,
-            'installer.bootstrap_key_path' => $this->tempDir.DIRECTORY_SEPARATOR.'installer.key',
-            'installer.allow_test_database' => false,
-        ]);
+        $this->configureTemporaryInstallerStorage();
+        Cache::store('installer')->flush();
+        $this->withCredentials();
     }
 
     protected function tearDown(): void
     {
+        if ($this->lifecycleTransaction !== null && $this->lifecycleTransaction->transactionLevel() > 0) {
+            $this->lifecycleTransaction->rollBack();
+        }
+
+        Cache::store('installer')->flush();
         $this->removeDirectory($this->tempDir);
 
         parent::tearDown();
@@ -77,8 +111,47 @@ class InstallerTest extends TestCase
         $response = $this->get('/install');
 
         $response->assertOk();
-        $this->assertSame('file', config('session.driver'));
+        $this->assertSame('database', config('session.driver'), 'Installer session override must be request-scoped.');
+        $this->assertDirectoryExists($this->tempDir.DIRECTORY_SEPARATOR.'sessions');
         $this->assertNotEmpty($this->extractNonce($response->getContent()));
+    }
+
+    public function test_install_routes_use_persistent_file_cache_without_database_cache_table(): void
+    {
+        config([
+            'cache.default' => 'database',
+            'cache.stores.database.table' => 'installer_cache_table_that_does_not_exist',
+            'session.driver' => 'database',
+            'session.table' => 'installer_sessions_table_that_does_not_exist',
+        ]);
+
+        $response = $this->get('/install');
+
+        $response->assertOk();
+        $this->assertSame('database', config('cache.default'));
+        $this->assertSame('installer', config('cache.limiter'));
+        $this->assertDirectoryExists((string) config('cache.stores.installer.path'));
+        $this->assertDirectoryExists((string) config('cache.stores.installer.lock_path'));
+        $this->assertNotEmpty($this->extractNonce((string) $response->getContent()));
+    }
+
+    public function test_configure_works_when_database_cache_table_is_unavailable(): void
+    {
+        $this->enableTestDatabaseTarget();
+        $this->bindFakeInspector();
+        config([
+            'cache.default' => 'database',
+            'cache.stores.database.table' => 'installer_cache_table_that_does_not_exist',
+        ]);
+
+        $response = $this->postJson('/install/configure', array_merge($this->dbParams(), [
+            'nonce' => $this->freshNonce(),
+        ]));
+
+        $response->assertOk();
+        $response->assertJsonPath('status', 'configured');
+        $this->assertSame('database', config('cache.default'));
+        $this->assertFileExists($this->tempDir.DIRECTORY_SEPARATOR.'.env');
     }
 
     public function test_compatibility_endpoint_reports_required_checks(): void
@@ -432,6 +505,56 @@ class InstallerTest extends TestCase
     // Nonce & CSRF & rate limit
     // ---------------------------------------------------------------------
 
+    public function test_admin_requires_configuration_stage_before_any_migration_or_seeding(): void
+    {
+        $this->clearPriorInstallerLifecycleFixture();
+        $nonce = $this->freshNonce();
+
+        Artisan::shouldReceive('call')->never();
+
+        $this->postJson('/install/admin', $this->adminPayload($nonce))
+            ->assertStatus(422)
+            ->assertJsonPath('status', 'rejected');
+
+        $this->assertDatabaseCount('roles', 0);
+        $this->assertDatabaseCount('users', 0);
+        $this->assertDatabaseCount('rws', 0);
+    }
+
+    public function test_admin_rejects_runtime_database_changes_before_migrations(): void
+    {
+        $this->enableTestDatabaseTarget();
+        $this->bindFakeInspector();
+        $configure = $this->postJson('/install/configure', array_merge($this->dbParams(), [
+            'nonce' => $this->freshNonce(),
+        ]));
+
+        $configure->assertOk();
+        $nonce = (string) $configure->json('nonce');
+        $originalPassword = config('database.connections.mysql.password');
+
+        Artisan::shouldReceive('call')->never();
+
+        config(['database.connections.mysql.password' => 'different-runtime-secret']);
+        $this->postJson('/install/admin', $this->adminPayload($nonce))
+            ->assertStatus(422)
+            ->assertJsonPath('status', 'rejected');
+
+        config([
+            'database.connections.mysql.password' => $originalPassword,
+            'database.default' => 'sqlite',
+        ]);
+        $this->postJson('/install/admin', $this->adminPayload($nonce))
+            ->assertStatus(422)
+            ->assertJsonPath('status', 'rejected');
+
+        config(['database.default' => 'mysql']);
+
+        $this->assertSame(1, $this->fakeInspector->calls);
+        $this->assertDatabaseCount('users', 0);
+        $this->assertDatabaseCount('rws', 0);
+    }
+
     public function test_nonce_is_required_single_use_and_expires(): void
     {
         $this->enableTestDatabaseTarget();
@@ -457,10 +580,14 @@ class InstallerTest extends TestCase
 
         // Nonce kedaluwarsa ditolak.
         $expiredNonce = $this->freshNonce();
-        $this->app['session.store']->put('install_nonce', [
+        $session = $this->app['session']->driver('file');
+        $session->setId((string) $this->lastSessionId);
+        $session->start();
+        $session->put('install_nonce', [
             'value' => $expiredNonce,
             'expires_at' => time() - 10,
         ]);
+        $session->save();
 
         $this->postJson('/install/verify-connection', array_merge($this->dbParams(), ['nonce' => $expiredNonce]))
             ->assertStatus(403);
@@ -548,6 +675,76 @@ class InstallerTest extends TestCase
         $this->assertFileDoesNotExist($lock->activePath());
     }
 
+    public function test_unavailable_lock_directory_fails_before_database_mutations(): void
+    {
+        $this->enableTestDatabaseTarget();
+        $this->configureForTestDatabase();
+        $blocker = $this->tempDir.DIRECTORY_SEPARATOR.'lock-directory-is-a-file';
+        file_put_contents($blocker, 'not a directory');
+        config(['installer.lock_dir' => $blocker]);
+
+        Artisan::shouldReceive('call')->never();
+
+        $response = $this->postJson('/install/admin', $this->adminPayload($this->freshNonce()));
+
+        $response->assertStatus(500);
+        $response->assertJsonPath('status', 'error');
+        $response->assertJsonPath('message', 'Direktori lock installer tidak dapat digunakan.');
+        $this->assertDatabaseCount('users', 0);
+        $this->assertDatabaseCount('rws', 0);
+    }
+
+    public function test_interrupted_precommit_installation_retries_without_duplicates(): void
+    {
+        $this->enableTestDatabaseTarget();
+        $this->configureForTestDatabase();
+        $interrupted = InstallerLock::fromConfig();
+        $this->assertTrue($interrupted->acquireProcessLock());
+        $this->assertTrue($interrupted->createPendingLock('ketua.rw', 'RW01'));
+        $interrupted->releaseProcessLock();
+
+        $retry = $this->postJson('/install/admin', $this->adminPayload($this->freshNonce()));
+
+        $retry->assertOk();
+        $retry->assertJsonPath('status', 'installed');
+        $this->assertDatabaseCount('users', 1);
+        $this->assertDatabaseCount('rws', 1);
+        $this->assertFileDoesNotExist($interrupted->pendingPath());
+        $this->assertFileExists($interrupted->finalPath());
+    }
+
+    public function test_final_lock_failure_retains_verified_data_and_retry_recovers_without_duplicates(): void
+    {
+        $this->enableTestDatabaseTarget();
+        $this->configureForTestDatabase();
+        $lock = InstallerLock::fromConfig();
+        mkdir($lock->finalPath());
+
+        $failed = $this->postJson('/install/admin', $this->adminPayload($this->freshNonce()));
+
+        $failed->assertStatus(500);
+        $failed->assertJsonPath('status', 'recovery_required');
+        $failed->assertJsonPath(
+            'message',
+            'RW dan administrator sudah di-commit serta diverifikasi, tetapi lock final tidak dapat dibuat. Perbaiki izin/disk lalu ulangi; data yang ada akan diverifikasi tanpa duplikasi.',
+        );
+        $this->assertDatabaseCount('users', 1);
+        $this->assertDatabaseCount('rws', 1);
+        $this->assertFileDoesNotExist($lock->activePath());
+        $this->assertFileExists($lock->pendingPath());
+        $this->assertFalse($lock->isFinal());
+
+        rmdir($lock->finalPath());
+
+        $retry = $this->postJson('/install/admin', $this->adminPayload($this->freshNonce()));
+
+        $retry->assertOk();
+        $retry->assertJsonPath('status', 'installed');
+        $this->assertDatabaseCount('users', 1);
+        $this->assertDatabaseCount('rws', 1);
+        $this->assertFileExists($lock->finalPath());
+    }
+
     public function test_failed_installation_releases_process_lock_and_does_not_duplicate_admin(): void
     {
         $this->enableTestDatabaseTarget();
@@ -591,6 +788,74 @@ class InstallerTest extends TestCase
     // ---------------------------------------------------------------------
     // Full fresh install end-to-end
     // ---------------------------------------------------------------------
+
+    public function test_bootstrap_key_session_nonce_and_csrf_survive_application_reboot_until_final_lock(): void
+    {
+        $this->enableTestDatabaseTarget();
+        $this->bindFakeInspector();
+        config([
+            'app.key' => '',
+            'session.driver' => 'database',
+            'session.connection' => 'mysql',
+        ]);
+        $this->enforceCsrfDuringTests();
+
+        $initial = $this->get('/install');
+        $initial->assertOk();
+        $csrfToken = $this->extractCsrfToken((string) $initial->getContent());
+        $nonce = $this->extractNonce((string) $initial->getContent());
+        $initialSessionCookie = $this->sessionCookieValue($initial);
+        $bootstrapKey = (string) config('app.key');
+        $this->assertStringStartsWith('base64:', $bootstrapKey);
+
+        $this->withUnencryptedCookie((string) config('session.cookie'), $initialSessionCookie);
+        $configured = $this->withCredentials()->postJson('/install/configure', array_merge($this->dbParams(), [
+            '_token' => $csrfToken,
+            'nonce' => $nonce,
+        ]));
+        $configured->assertOk();
+        $configured->assertJsonPath('status', 'configured');
+        $this->assertSame(base64_decode(substr($bootstrapKey, 7), true), $this->app['encrypter']->getKey());
+
+        $configuredCookie = $this->sessionCookieValue($configured);
+        $permanentKey = Dotenv::parse((string) file_get_contents($this->tempDir.DIRECTORY_SEPARATOR.'.env'))['APP_KEY'];
+        $this->refreshInstallerApplication($permanentKey, true);
+        $this->bindFakeInspector();
+        $this->withUnencryptedCookie((string) config('session.cookie'), $configuredCookie);
+
+        $csrfRejected = $this->withCredentials()->postJson('/install/admin', [
+            '_token' => 'incorrect-token',
+            'nonce' => (string) $configured->json('nonce'),
+        ]);
+        $csrfRejected->assertStatus(419);
+
+        $this->refreshInstallerApplication($permanentKey, true, true);
+        $this->bindFakeInspector();
+
+        $installed = $this->withCredentials()->postJson('/install/admin', array_merge(
+            $this->adminPayload((string) $configured->json('nonce')),
+            ['_token' => $csrfToken],
+        ));
+        $installed->assertOk();
+        $installed->assertJsonPath('status', 'installed');
+        $this->assertFileExists(InstallerLock::fromConfig()->finalPath());
+        $this->assertFileDoesNotExist($this->tempDir.DIRECTORY_SEPARATOR.'installer.key');
+        $this->assertSame($permanentKey, config('app.key'));
+        $this->assertSame(base64_decode(substr($permanentKey, 7), true), $this->app['encrypter']->getKey());
+    }
+
+    public function test_installer_rate_limit_survives_application_reboots(): void
+    {
+        for ($request = 0; $request < 11; $request++) {
+            if ($request > 0) {
+                $this->refreshInstallerApplication((string) config('app.key'));
+            }
+
+            $response = $this->get('/install');
+
+            $response->assertStatus($request < 10 ? 200 : 429);
+        }
+    }
 
     public function test_full_fresh_install_creates_rw_admin_and_role_with_working_login(): void
     {
@@ -691,6 +956,125 @@ class InstallerTest extends TestCase
     private function enableTestDatabaseTarget(): void
     {
         config(['installer.allow_test_database' => true]);
+    }
+
+    private function configureTemporaryInstallerStorage(): void
+    {
+        config([
+            'installer.env_path' => $this->tempDir.DIRECTORY_SEPARATOR.'.env',
+            'installer.lock_dir' => $this->tempDir,
+            'installer.bootstrap_key_path' => $this->tempDir.DIRECTORY_SEPARATOR.'installer.key',
+            'installer.allow_test_database' => false,
+            'session.files' => $this->tempDir.DIRECTORY_SEPARATOR.'sessions',
+            'cache.stores.file.path' => $this->tempDir.DIRECTORY_SEPARATOR.'cache-data',
+            'cache.stores.file.lock_path' => $this->tempDir.DIRECTORY_SEPARATOR.'cache-locks',
+        ]);
+    }
+
+    private function clearPriorInstallerLifecycleFixture(): void
+    {
+        TestDatabaseSafetyGuard::assertConfigurationIsSafe(
+            (array) config('database'),
+            app()->environment(),
+        );
+
+        $connection = DB::connection('mysql');
+        $driver = $connection->getDriverName();
+        $actualDatabase = (string) ($connection->selectOne('SELECT DATABASE() AS db')->db ?? '');
+
+        TestDatabaseSafetyGuard::assertActualConnectionIsSafe($driver, $actualDatabase);
+
+        $userIds = DB::table('users')->where('username', 'ketua.rw')->pluck('id');
+
+        if ($userIds->isEmpty()) {
+            return;
+        }
+
+        if ($connection->transactionLevel() > 0) {
+            $connection->commit();
+        }
+
+        DB::table('user_roles')->whereIn('user_id', $userIds)->delete();
+        DB::table('users')->whereIn('id', $userIds)->delete();
+        $roleCodes = array_column(RoleSeeder::MVP_ROLES, 'code');
+        $roleIds = DB::table('roles')->whereIn('code', $roleCodes)->pluck('id');
+        $usedRoleIds = DB::table('user_roles')->whereIn('role_id', $roleIds)->pluck('role_id');
+        $unusedRoleIds = $roleIds->diff($usedRoleIds);
+
+        DB::table('roles')->whereIn('id', $unusedRoleIds)->delete();
+
+        DB::table('rws')->where('code', 'RW01')->delete();
+    }
+
+    private function refreshInstallerApplication(
+        string $appKey,
+        bool $verifyTestDatabase = false,
+        bool $holdTestTransaction = false,
+    ): void {
+        $this->refreshApplication();
+        $this->configureTemporaryInstallerStorage();
+
+        config([
+            'app.key' => $appKey,
+            'session.driver' => 'database',
+            'session.connection' => 'mysql',
+        ]);
+
+        if ($verifyTestDatabase) {
+            config(['installer.allow_test_database' => true]);
+
+            TestDatabaseSafetyGuard::assertConfigurationIsSafe(
+                (array) config('database'),
+                app()->environment(),
+            );
+
+            $connection = DB::connection('mysql');
+            $driver = $connection->getDriverName();
+            $actualDatabase = (string) ($connection->selectOne('SELECT DATABASE() AS db')->db ?? '');
+
+            TestDatabaseSafetyGuard::assertActualConnectionIsSafe($driver, $actualDatabase);
+        }
+
+        if ($holdTestTransaction) {
+            $this->lifecycleTransaction = DB::connection('mysql');
+            $this->lifecycleTransaction->beginTransaction();
+        }
+
+        $this->enforceCsrfDuringTests();
+    }
+
+    private function enforceCsrfDuringTests(): void
+    {
+        $this->app->bind(PreventRequestForgery::class, function ($app) {
+            return new class($app, $app->make(Encrypter::class)) extends PreventRequestForgery
+            {
+                protected function runningUnitTests()
+                {
+                    return false;
+                }
+            };
+        });
+    }
+
+    private function extractCsrfToken(string $html): string
+    {
+        $this->assertMatchesRegularExpression('/<meta name="csrf-token" content="([^"]+)"/', $html);
+        preg_match('/<meta name="csrf-token" content="([^"]+)"/', $html, $matches);
+
+        return html_entity_decode((string) ($matches[1] ?? ''), ENT_QUOTES);
+    }
+
+    private function sessionCookieValue(TestResponse $response): string
+    {
+        $cookieName = (string) config('session.cookie');
+
+        foreach ($response->baseResponse->headers->getCookies() as $cookie) {
+            if ($cookie->getName() === $cookieName) {
+                return $cookie->getValue();
+            }
+        }
+
+        $this->fail('Installer response did not include its session cookie.');
     }
 
     /**

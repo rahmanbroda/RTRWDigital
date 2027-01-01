@@ -39,7 +39,10 @@ final class InstallerDatabaseValidator
 
         if (
             $normalized === self::RESERVED_TEST_DATABASE
-            && ! (bool) config('installer.allow_test_database', false)
+            && (
+                app()->environment() !== 'testing'
+                || ! (bool) config('installer.allow_test_database', false)
+            )
         ) {
             return $this->fail('Database test rt_rw_digital_test ditolak sebagai target instalasi produksi.');
         }

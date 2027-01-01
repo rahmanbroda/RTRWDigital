@@ -5,15 +5,12 @@ namespace App\Support\Installer;
 use RuntimeException;
 
 /**
- * Lock instalasi dua tahap:
- *  - lock proses (`.install.lock`) diambil eksklusif sebelum mutasi;
- *  - lock final (`.install.lock.final`) hanya dibuat setelah seluruh instalasi
- *    berhasil dan terverifikasi.
- *
- * Path lock berada di luar web root (default: direktori induk apps/api).
+ * Lock instalasi dua tahap. The lock files live outside the web root.
  */
 final class InstallerLock
 {
+    private ?string $ownerToken = null;
+
     public function __construct(private readonly string $directory) {}
 
     public static function fromConfig(): self
@@ -36,6 +33,11 @@ final class InstallerLock
         return $this->directory.DIRECTORY_SEPARATOR.'.install.lock.final';
     }
 
+    public function pendingPath(): string
+    {
+        return $this->directory.DIRECTORY_SEPARATOR.'.install.lock.pending';
+    }
+
     public function isFinal(): bool
     {
         return is_file($this->finalPath());
@@ -48,10 +50,6 @@ final class InstallerLock
         return is_file($this->activePath());
     }
 
-    /**
-     * Ambil lock proses secara atomik. Mengembalikan false bila proses lain
-     * masih memegang lock.
-     */
     public function acquireProcessLock(): bool
     {
         if ($this->isFinal()) {
@@ -59,85 +57,100 @@ final class InstallerLock
         }
 
         $this->clearStaleProcessLock();
-
-        $path = $this->activePath();
         $this->ensureDirectory();
 
-        $handle = @fopen($path, 'x');
+        $token = bin2hex(random_bytes(32));
+        $payload = json_encode([
+            'pid' => getmypid(),
+            'started_at' => time(),
+            'owner_token' => $token,
+        ], JSON_THROW_ON_ERROR);
 
-        if ($handle === false) {
+        if (! $this->writeExclusive($this->activePath(), $payload)) {
             return false;
         }
 
-        $payload = json_encode(['pid' => getmypid(), 'started_at' => time()]);
-        $written = $payload !== false && @fwrite($handle, $payload) !== false;
-
-        if ($written) {
-            @fflush($handle);
-        }
-
-        @fclose($handle);
-        @chmod($path, 0600);
-
-        if (! $written) {
-            @unlink($path);
-
-            return false;
-        }
+        $this->ownerToken = $token;
 
         return true;
     }
 
     public function releaseProcessLock(): void
     {
-        $path = $this->activePath();
-
-        if (is_file($path)) {
-            @unlink($path);
+        if ($this->ownerToken === null) {
+            return;
         }
+
+        $this->removeOwnedLock($this->activePath(), $this->ownerToken);
+        $this->ownerToken = null;
     }
 
-    /**
-     * Buat lock final secara atomik. Tidak menimpa lock final yang sudah ada.
-     */
     public function createFinalLock(): bool
     {
-        $path = $this->finalPath();
-
-        if (is_file($path)) {
+        if (is_file($this->finalPath())) {
             return false;
         }
 
         $this->ensureDirectory();
+        $this->ownerToken ??= bin2hex(random_bytes(32));
 
-        $handle = @fopen($path, 'x');
+        $payload = json_encode([
+            'completed_at' => time(),
+            'owner_token' => $this->ownerToken,
+        ], JSON_THROW_ON_ERROR);
 
-        if ($handle === false) {
-            return false;
-        }
+        return $this->writeExclusive($this->finalPath(), $payload);
+    }
 
-        $payload = json_encode(['completed_at' => time()]);
-        $written = $payload !== false && @fwrite($handle, $payload) !== false;
+    public function createPendingLock(string $username, string $rwCode): bool
+    {
+        $this->ensureDirectory();
+        $this->ownerToken ??= bin2hex(random_bytes(32));
 
-        if ($written) {
-            @fflush($handle);
-        }
+        $payload = json_encode([
+            'started_at' => time(),
+            'owner_token' => $this->ownerToken,
+            'username' => $username,
+            'rw_code' => $rwCode,
+        ], JSON_THROW_ON_ERROR);
 
-        @fclose($handle);
-        @chmod($path, 0600);
-
-        if (! $written) {
-            @unlink($path);
-
-            return false;
-        }
-
-        return true;
+        return $this->writeExclusive($this->pendingPath(), $payload);
     }
 
     /**
-     * Hapus lock proses yang sudah melewati TTL (proses sebelumnya mati).
+     * @return array{started_at: int, owner_token: string, username: string, rw_code: string}|null
      */
+    public function pendingState(): ?array
+    {
+        if (! is_file($this->pendingPath())) {
+            return null;
+        }
+
+        $contents = @file_get_contents($this->pendingPath());
+        $payload = $contents === false ? null : json_decode($contents, true);
+
+        if (
+            ! is_array($payload)
+            || ! is_int($payload['started_at'] ?? null)
+            || ! is_string($payload['owner_token'] ?? null)
+            || ! is_string($payload['username'] ?? null)
+            || ! is_string($payload['rw_code'] ?? null)
+        ) {
+            throw new RuntimeException('Status pemulihan installer tidak valid.');
+        }
+
+        return $payload;
+    }
+
+    public function removePendingLock(): bool
+    {
+        if (! is_file($this->pendingPath())) {
+            return true;
+        }
+
+        return @unlink($this->pendingPath());
+    }
+
     public function clearStaleProcessLock(): void
     {
         $path = $this->activePath();
@@ -154,12 +167,95 @@ final class InstallerLock
         }
     }
 
+    private function writeExclusive(string $path, string $payload): bool
+    {
+        $handle = @fopen($path, 'x');
+
+        if ($handle === false) {
+            return false;
+        }
+
+        $written = false;
+
+        try {
+            if (! flock($handle, LOCK_EX) || ! $this->writeAll($handle, $payload) || ! fflush($handle)) {
+                return false;
+            }
+
+            if (function_exists('fsync') && ! fsync($handle)) {
+                return false;
+            }
+
+            if (! @chmod($path, 0600)) {
+                return false;
+            }
+
+            $written = true;
+
+            return true;
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
+
+            if (! $written) {
+                @unlink($path);
+            }
+        }
+    }
+
+    private function writeAll(mixed $handle, string $payload): bool
+    {
+        $offset = 0;
+        $length = strlen($payload);
+
+        while ($offset < $length) {
+            $written = @fwrite($handle, substr($payload, $offset));
+
+            if ($written === false || $written === 0) {
+                return false;
+            }
+
+            $offset += $written;
+        }
+
+        return true;
+    }
+
+    private function removeOwnedLock(string $path, string $token): bool
+    {
+        if (! is_file($path)) {
+            return false;
+        }
+
+        $contents = @file_get_contents($path);
+
+        if ($contents === false) {
+            return false;
+        }
+
+        $payload = json_decode($contents, true);
+
+        if (! is_array($payload) || ! is_string($payload['owner_token'] ?? null)) {
+            return false;
+        }
+
+        if (! hash_equals($payload['owner_token'], $token)) {
+            return false;
+        }
+
+        return @unlink($path);
+    }
+
     private function ensureDirectory(): void
     {
         if (! is_dir($this->directory)) {
             if (! @mkdir($this->directory, 0700, true) && ! is_dir($this->directory)) {
                 throw new RuntimeException('Direktori lock installer tidak dapat dibuat.');
             }
+        }
+
+        if (! is_writable($this->directory)) {
+            throw new RuntimeException('Direktori lock installer tidak dapat ditulis.');
         }
     }
 }

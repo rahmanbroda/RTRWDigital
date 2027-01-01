@@ -9,6 +9,7 @@ use App\Models\UserRole;
 use App\Support\Installer\EnvFileWriter;
 use App\Support\Installer\InstallerConflictException;
 use App\Support\Installer\InstallerDatabaseValidator;
+use App\Support\Installer\InstallerFinalizationException;
 use App\Support\Installer\InstallerLock;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Http\JsonResponse;
@@ -16,6 +17,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
@@ -122,6 +124,10 @@ class InstallController extends Controller
             ], 500);
         }
 
+        $request->session()->put('installer.database_configuration', [
+            'fingerprint' => $this->databaseFingerprint($params, $request->session()->getId()),
+        ]);
+
         $nonce = $this->issueNonce($request);
 
         return response()->json([
@@ -166,18 +172,86 @@ class InstallController extends Controller
             return $this->lockedResponse();
         }
 
+        if (! $this->databaseConfigurationMatchesRuntime($request)) {
+            return response()->json([
+                'status' => 'rejected',
+                'message' => 'Selesaikan konfigurasi database pada sesi installer ini sebelum membuat administrator.',
+            ], 422);
+        }
+
         if (! $this->consumeNonce($request, $request->input('nonce'))) {
             return $this->invalidNonceResponse();
         }
 
-        if (! $lock->acquireProcessLock()) {
+        try {
+            $processLockAcquired = $lock->acquireProcessLock();
+        } catch (Throwable) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Direktori lock installer tidak dapat digunakan.',
+            ], 500);
+        }
+
+        if (! $processLockAcquired) {
             return $this->lockedResponse();
         }
 
         try {
+            $database = $this->validateCurrentDatabase($request);
+
+            if (! $database['ok']) {
+                return response()->json([
+                    'status' => 'rejected',
+                    'message' => $database['message'],
+                ], 422);
+            }
+
             $this->runMigrations();
 
             $this->runRoleSeeder();
+
+            $role = Role::query()->where('code', Role::CODE_KETUA_RW)->first();
+
+            if ($role === null) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Role instalasi tidak tersedia.',
+                ], 500);
+            }
+
+            $pending = $lock->pendingState();
+
+            if ($pending !== null) {
+                $recovered = $this->verifyPendingInstallation($role, $pending);
+
+                if ($recovered !== null) {
+                    if (! $lock->createFinalLock()) {
+                        return $this->finalLockRecoveryResponse();
+                    }
+
+                    $this->removePendingLock($lock);
+
+                    return response()->json([
+                        'status' => 'installed',
+                        'username' => $recovered['user']->username,
+                        'rw_code' => $recovered['rw']->code,
+                    ]);
+                }
+
+                if (! $lock->removePendingLock()) {
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => 'Status pemulihan installer tidak dapat dibersihkan. Periksa izin direktori lock.',
+                    ], 500);
+                }
+            }
+
+            if ($this->initialAdminExists($role)) {
+                return response()->json([
+                    'status' => 'already_installed',
+                    'message' => 'Akun Ketua RW awal sudah tersedia. Instalasi tidak diulang.',
+                ], 409);
+            }
 
             $minPassword = max(8, (int) config('auth.login.min_password_length', 8));
 
@@ -189,32 +263,14 @@ class InstallController extends Controller
                 'rw_name' => ['required', 'string', 'max:100', $this->noControlCharsRule()],
             ])->validate();
 
-            $database = $this->validateCurrentDatabase();
-
-            if (! $database['ok']) {
-                return response()->json([
-                    'status' => 'rejected',
-                    'message' => $database['message'],
-                ], 422);
-            }
-
-            $role = Role::query()->where('code', Role::CODE_KETUA_RW)->first();
-
-            if ($role === null) {
+            if (! $lock->createPendingLock((string) $data['username'], (string) $data['rw_code'])) {
                 return response()->json([
                     'status' => 'error',
-                    'message' => 'Role instalasi tidak tersedia.',
+                    'message' => 'Status pemulihan instalasi tidak dapat disimpan; administrator dan RW belum dibuat.',
                 ], 500);
             }
 
-            if ($this->initialAdminExists($role)) {
-                return response()->json([
-                    'status' => 'already_installed',
-                    'message' => 'Akun Ketua RW awal sudah tersedia. Instalasi tidak diulang.',
-                ], 409);
-            }
-
-            $result = DB::transaction(function () use ($data, $role): array {
+            DB::transaction(function () use ($data, $role): void {
                 $existingAdmin = UserRole::query()
                     ->where('role_id', $role->getKey())
                     ->where('assignment_status', UserRole::STATUS_ACTIVE)
@@ -255,19 +311,25 @@ class InstallController extends Controller
                     'assignment_status' => UserRole::STATUS_ACTIVE,
                     'valid_from' => now()->toDateString(),
                 ]);
-
-                $user->refresh();
-
-                if (! $user->hasRoleInRw(Role::CODE_KETUA_RW, (int) $rw->getKey())) {
-                    throw new InstallerConflictException('Verifikasi penugasan role gagal.');
-                }
-
-                return ['user' => $user, 'rw' => $rw];
             });
 
-            if (! $lock->createFinalLock()) {
-                throw new InstallerConflictException('Lock final instalasi sudah tersedia.');
+            $pending = $lock->pendingState();
+
+            if ($pending === null) {
+                throw new InstallerFinalizationException('Status pemulihan instalasi tidak ditemukan setelah commit.');
             }
+
+            $result = $this->verifyPendingInstallation($role, $pending);
+
+            if ($result === null) {
+                throw new InstallerFinalizationException('Data hasil instalasi tidak dapat diverifikasi setelah commit.');
+            }
+
+            if (! $lock->createFinalLock()) {
+                return $this->finalLockRecoveryResponse();
+            }
+
+            $this->removePendingLock($lock);
 
             return response()->json([
                 'status' => 'installed',
@@ -276,6 +338,11 @@ class InstallController extends Controller
             ]);
         } catch (ValidationException $e) {
             throw $e;
+        } catch (InstallerFinalizationException) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Penyelesaian instalasi tidak dapat dikonfirmasi. Periksa status administrator dan RW; status pemulihan dipertahankan agar percobaan ulang tidak membuat duplikasi.',
+            ], 500);
         } catch (InstallerConflictException $e) {
             return response()->json([
                 'status' => 'conflict',
@@ -284,10 +351,12 @@ class InstallController extends Controller
         } catch (Throwable) {
             return response()->json([
                 'status' => 'error',
-                'message' => 'Instalasi gagal. Tidak ada perubahan yang diselesaikan; silakan ulangi.',
+                'message' => 'Penyelesaian instalasi tidak dapat dikonfirmasi. Migrasi atau seeder mungkin sudah diterapkan; status pemulihan dipertahankan agar percobaan ulang tidak membuat duplikasi.',
             ], 500);
         } finally {
-            $lock->releaseProcessLock();
+            if ($processLockAcquired) {
+                $lock->releaseProcessLock();
+            }
         }
     }
 
@@ -327,8 +396,15 @@ class InstallController extends Controller
     /**
      * @return array{ok: bool, message: string}
      */
-    private function validateCurrentDatabase(): array
+    private function validateCurrentDatabase(Request $request): array
     {
+        if (! $this->databaseConfigurationMatchesRuntime($request)) {
+            return [
+                'ok' => false,
+                'message' => 'Konfigurasi database runtime tidak sama dengan tahap konfigurasi yang telah diverifikasi.',
+            ];
+        }
+
         $config = (array) config('database.connections.mysql', []);
 
         $params = [
@@ -339,7 +415,121 @@ class InstallController extends Controller
             'password' => (string) ($config['password'] ?? ''),
         ];
 
-        return $this->databaseValidator->validate($params);
+        $validation = $this->databaseValidator->validate($params);
+
+        if (! $validation['ok']) {
+            return $validation;
+        }
+
+        try {
+            $this->verifyRuntimeDatabaseConnection($params['database']);
+        } catch (Throwable) {
+            return [
+                'ok' => false,
+                'message' => 'Koneksi database runtime tidak dapat diverifikasi terhadap target yang dikonfigurasi.',
+            ];
+        }
+
+        return $validation;
+    }
+
+    private function databaseConfigurationMatchesRuntime(Request $request): bool
+    {
+        $databaseConfig = (array) config('database.connections.mysql', []);
+
+        if (
+            config('database.default') !== 'mysql'
+            || ($databaseConfig['driver'] ?? null) !== 'mysql'
+            || ! in_array($databaseConfig['url'] ?? null, [null, ''], true)
+            || trim((string) ($databaseConfig['unix_socket'] ?? '')) !== ''
+        ) {
+            return false;
+        }
+
+        $stage = $request->session()->get('installer.database_configuration');
+
+        if (! is_array($stage) || ! is_string($stage['fingerprint'] ?? null)) {
+            return false;
+        }
+
+        $params = [
+            'host' => (string) ($databaseConfig['host'] ?? ''),
+            'port' => (int) ($databaseConfig['port'] ?? 3306),
+            'database' => (string) ($databaseConfig['database'] ?? ''),
+            'username' => (string) ($databaseConfig['username'] ?? ''),
+            'password' => (string) ($databaseConfig['password'] ?? ''),
+        ];
+
+        return hash_equals(
+            $stage['fingerprint'],
+            $this->databaseFingerprint($params, $request->session()->getId()),
+        );
+    }
+
+    /**
+     * @param  array{host: string, port: int, database: string, username: string, password: string}  $params
+     */
+    private function databaseFingerprint(array $params, string $sessionId): string
+    {
+        return hash_hmac(
+            'sha256',
+            json_encode($params, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
+            $sessionId,
+        );
+    }
+
+    /**
+     * @param  array{started_at: int, owner_token: string, username: string, rw_code: string}  $pending
+     * @return array{user: User, rw: Rw}|null
+     */
+    private function verifyPendingInstallation(Role $role, array $pending): ?array
+    {
+        $assignments = UserRole::query()
+            ->where('role_id', $role->getKey())
+            ->where('assignment_status', UserRole::STATUS_ACTIVE)
+            ->get();
+
+        if ($assignments->isEmpty()) {
+            return null;
+        }
+
+        if ($assignments->count() !== 1) {
+            throw new InstallerFinalizationException('Jumlah administrator awal tidak dapat diverifikasi.');
+        }
+
+        $assignment = $assignments->first();
+        $user = User::query()->find((int) $assignment->user_id);
+        $rw = Rw::query()->find((int) $assignment->rw_id);
+
+        if (
+            $user === null
+            || $rw === null
+            || $user->username !== $pending['username']
+            || $rw->code !== $pending['rw_code']
+            || $user->account_status !== User::STATUS_ACTIVE
+            || ! (bool) $rw->is_active
+            || $assignment->rt_id !== null
+            || ! $user->hasRoleInRw(Role::CODE_KETUA_RW, (int) $rw->getKey())
+        ) {
+            throw new InstallerFinalizationException('Data pemulihan administrator/RW tidak konsisten.');
+        }
+
+        return ['user' => $user, 'rw' => $rw];
+    }
+
+    private function removePendingLock(InstallerLock $lock): void
+    {
+        if (! $lock->removePendingLock()) {
+            Log::warning('Installer completed but its recovery marker could not be removed.');
+        }
+    }
+
+    private function finalLockRecoveryResponse(): JsonResponse
+    {
+        return response()->json([
+            'status' => 'recovery_required',
+            'message' => 'RW dan administrator sudah di-commit serta diverifikasi, tetapi lock final tidak dapat dibuat. Perbaiki izin/disk lalu ulangi; data yang ada akan diverifikasi tanpa duplikasi.',
+        ], 500);
     }
 
     private function initialAdminExists(Role $role): bool
@@ -382,11 +572,12 @@ class InstallController extends Controller
             'database' => $params['database'],
             'username' => $params['username'],
             'password' => $params['password'],
+            'unix_socket' => '',
         ]);
 
         $changed = false;
 
-        foreach (['driver', 'host', 'port', 'database', 'username', 'password'] as $key) {
+        foreach (['driver', 'host', 'port', 'database', 'username', 'password', 'unix_socket'] as $key) {
             if ((string) ($current[$key] ?? '') !== (string) ($next[$key] ?? '')) {
                 $changed = true;
                 break;
@@ -397,6 +588,7 @@ class InstallController extends Controller
 
         config([
             'app.key' => $appKey,
+            'installer.pending_app_key' => $appKey,
             'app.url' => $appUrl,
             'database.default' => 'mysql',
             'database.connections.mysql' => $next,
