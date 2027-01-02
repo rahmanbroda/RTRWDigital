@@ -19,6 +19,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Rate Limiter Cache Store
+    |--------------------------------------------------------------------------
+    |
+    | Installer routes are available before the cache table exists. Keep their
+    | limiter state in a dedicated persistent file store, independent of the
+    | application's production cache store.
+    |
+    */
+
+    'limiter' => 'installer',
+
+    /*
+    |--------------------------------------------------------------------------
     | Cache Stores
     |--------------------------------------------------------------------------
     |
@@ -51,6 +64,12 @@ return [
             'driver' => 'file',
             'path' => storage_path('framework/cache/data'),
             'lock_path' => storage_path('framework/cache/locks'),
+        ],
+
+        'installer' => [
+            'driver' => 'file',
+            'path' => storage_path('framework/cache/installer'),
+            'lock_path' => storage_path('framework/cache/installer-locks'),
         ],
 
         'storage' => [
