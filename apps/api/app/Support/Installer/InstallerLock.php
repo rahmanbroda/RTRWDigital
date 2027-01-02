@@ -159,12 +159,160 @@ final class InstallerLock
             return;
         }
 
-        $ttl = max(1, (int) config('installer.process_lock_ttl_seconds', 900));
-        $modified = @filemtime($path);
+        // 'r+' (never 'c+'): a lock deleted between is_file() and fopen()
+        // must not be resurrected as an empty lock file.
+        $handle = @fopen($path, 'r+');
 
-        if ($modified !== false && (time() - $modified) > $ttl) {
-            @unlink($path);
+        if ($handle === false) {
+            return;
         }
+
+        try {
+            if (! flock($handle, LOCK_EX)) {
+                return;
+            }
+
+            rewind($handle);
+            $contents = stream_get_contents($handle);
+
+            if ($contents === false) {
+                return;
+            }
+
+            $payload = json_decode($contents, true);
+
+            if (! $this->lockPayloadIsStale(is_array($payload) ? $payload : [])) {
+                return;
+            }
+
+            $this->unlinkIfUnchanged($path, $handle, $contents);
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
+        }
+    }
+
+    /**
+     * A lock is stale only when its TTL has elapsed AND the owning process
+     * is no longer running. TTL expiry alone must not hand the lock to a
+     * second request while the first owner is still active, and unknown
+     * liveness fails closed (not stale). A missing/invalid PID (legacy or
+     * corrupt lock payload) is stale once the TTL has elapsed so recovery
+     * remains possible.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    private function lockPayloadIsStale(array $payload): bool
+    {
+        $ttl = max(1, (int) config('installer.process_lock_ttl_seconds', 900));
+        $modified = @filemtime($this->activePath());
+
+        if ($modified === false) {
+            return false;
+        }
+
+        $reference = $modified;
+        $startedAt = $payload['started_at'] ?? null;
+
+        if (is_int($startedAt) && $startedAt > 0) {
+            $reference = min($reference, $startedAt);
+        }
+
+        if ((time() - $reference) <= $ttl) {
+            return false;
+        }
+
+        $pid = (int) ($payload['pid'] ?? 0);
+
+        if ($pid <= 0) {
+            return true;
+        }
+
+        return $this->processIsAlive($pid) === false;
+    }
+
+    private function processIsAlive(int $pid): ?bool
+    {
+        if ($pid === getmypid()) {
+            return true;
+        }
+
+        if (function_exists('posix_kill')) {
+            if (@posix_kill($pid, 0)) {
+                return true;
+            }
+
+            // ESRCH (3): no such process. EPERM (1): process exists but is
+            // owned by another user. Anything else is indeterminate.
+            $errno = function_exists('posix_get_last_error') ? (int) posix_get_last_error() : 0;
+
+            return match ($errno) {
+                3 => false,
+                1 => true,
+                default => null,
+            };
+        }
+
+        if (DIRECTORY_SEPARATOR === '\\') {
+            $lines = [];
+            $exitCode = 1;
+            @exec('tasklist /FI "PID eq '.$pid.'" /NH /FO CSV', $lines, $exitCode);
+
+            if ($exitCode !== 0 || $lines === []) {
+                return null;
+            }
+
+            foreach ($lines as $line) {
+                $fields = str_getcsv((string) $line);
+
+                if (isset($fields[1]) && (int) $fields[1] === $pid) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // Liveness cannot be determined on this platform.
+        return null;
+    }
+
+    /**
+     * Remove $path only when it is still the same file (inode and contents)
+     * that was examined under the exclusive flock, so a lock re-acquired
+     * between the staleness/ownership check and the removal is not deleted
+     * by the stale or previous owner. Cooperating removers serialize on
+     * flock() of the same inode; the inode + contents re-check additionally
+     * guards the path-replacement race on platforms without inode numbers.
+     *
+     * @param  resource  $handle
+     */
+    private function unlinkIfUnchanged(string $path, $handle, string $expectedContents): void
+    {
+        $locked = (array) @fstat($handle);
+        $current = @stat($path);
+
+        if (! is_array($current)) {
+            return;
+        }
+
+        $lockedInode = (int) ($locked['ino'] ?? 0);
+        $currentInode = (int) ($current['ino'] ?? 0);
+
+        if ($lockedInode > 0 && $currentInode > 0 && $lockedInode !== $currentInode) {
+            return;
+        }
+
+        // Re-read through the locked handle itself: on Windows a separate
+        // fopen() may be refused while the exclusive flock is held.
+        rewind($handle);
+        $contents = stream_get_contents($handle);
+
+        if ($contents === false || ! hash_equals($expectedContents, $contents)) {
+            return;
+        }
+
+        @unlink($path);
     }
 
     private function writeExclusive(string $path, string $payload): bool
@@ -227,23 +375,42 @@ final class InstallerLock
             return false;
         }
 
-        $contents = @file_get_contents($path);
+        // 'r+' (never 'c+'): releasing must never resurrect a deleted lock.
+        $handle = @fopen($path, 'r+');
 
-        if ($contents === false) {
+        if ($handle === false) {
             return false;
         }
 
-        $payload = json_decode($contents, true);
+        try {
+            if (! flock($handle, LOCK_EX)) {
+                return false;
+            }
 
-        if (! is_array($payload) || ! is_string($payload['owner_token'] ?? null)) {
-            return false;
+            rewind($handle);
+            $contents = stream_get_contents($handle);
+
+            if ($contents === false) {
+                return false;
+            }
+
+            $payload = json_decode($contents, true);
+
+            if (! is_array($payload) || ! is_string($payload['owner_token'] ?? null)) {
+                return false;
+            }
+
+            if (! hash_equals($payload['owner_token'], $token)) {
+                return false;
+            }
+
+            $this->unlinkIfUnchanged($path, $handle, $contents);
+
+            return ! is_file($path);
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
         }
-
-        if (! hash_equals($payload['owner_token'], $token)) {
-            return false;
-        }
-
-        return @unlink($path);
     }
 
     private function ensureDirectory(): void

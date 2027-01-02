@@ -60,11 +60,33 @@ class InstallerLockTest extends TestCase
         $lock = InstallerLock::fromConfig();
         $this->assertTrue($lock->acquireProcessLock());
 
+        // Simulasikan proses pemilik lock yang benar-benar mati.
+        $payload = json_decode((string) file_get_contents($lock->activePath()), true);
+        $payload['pid'] = $this->deadProcessId();
+        file_put_contents($lock->activePath(), json_encode($payload));
         touch($lock->activePath(), time() - 2000);
 
         $recovery = InstallerLock::fromConfig();
         $this->assertFalse($recovery->isProcessLocked());
         $this->assertTrue($recovery->acquireProcessLock());
+    }
+
+    public function test_active_process_lock_past_ttl_is_not_taken_over(): void
+    {
+        config(['installer.process_lock_ttl_seconds' => 1]);
+
+        $owner = InstallerLock::fromConfig();
+        $this->assertTrue($owner->acquireProcessLock());
+
+        // Proses pemilik masih hidup; TTL habis saja harus tidak diambil alih.
+        touch($owner->activePath(), time() - 120);
+
+        $other = InstallerLock::fromConfig();
+        $this->assertTrue($other->isProcessLocked(), 'Live owner lock must remain locked past TTL expiry');
+        $this->assertFalse($other->acquireProcessLock(), 'Second request must not take over a live owner lock');
+
+        $owner->releaseProcessLock();
+        $this->assertFalse($other->isProcessLocked());
     }
 
     public function test_expired_lock_owner_cannot_release_a_replacement_lock(): void
@@ -73,17 +95,35 @@ class InstallerLockTest extends TestCase
 
         $previousOwner = InstallerLock::fromConfig();
         $this->assertTrue($previousOwner->acquireProcessLock());
+
+        // Simulasikan proses pemilik lama mati (PID mati, lock masih ada).
+        $payload = json_decode((string) file_get_contents($previousOwner->activePath()), true);
+        $this->assertIsArray($payload);
+        $payload['pid'] = $this->deadProcessId();
+        file_put_contents($previousOwner->activePath(), json_encode($payload));
         touch($previousOwner->activePath(), time() - 10);
 
         $newOwner = InstallerLock::fromConfig();
-        $this->assertTrue($newOwner->acquireProcessLock());
+        $this->assertTrue($newOwner->acquireProcessLock(), 'New owner must acquire the stale lock');
 
+        // Pemilik lama melepaskan lock; lock pemilik baru tidak boleh terhapus.
         $previousOwner->releaseProcessLock();
 
-        $this->assertTrue($newOwner->isProcessLocked());
+        $this->assertTrue($newOwner->isProcessLocked(), 'Old owner release must not delete the replacement lock');
 
         $newOwner->releaseProcessLock();
         $this->assertFalse($newOwner->isProcessLocked());
+    }
+
+    private function deadProcessId(): int
+    {
+        $process = proc_open([PHP_BINARY, '-r', 'exit(0);'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        $pid = (int) (proc_get_status($process)['pid'] ?? 0);
+        proc_close($process);
+
+        $this->assertGreaterThan(0, $pid);
+
+        return $pid;
     }
 
     public function test_final_lock_is_atomic_and_never_overwritten(): void

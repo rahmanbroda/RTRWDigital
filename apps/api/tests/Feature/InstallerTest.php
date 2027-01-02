@@ -504,7 +504,6 @@ class InstallerTest extends TestCase
     // ---------------------------------------------------------------------
     // Nonce & CSRF & rate limit
     // ---------------------------------------------------------------------
-
     public function test_admin_requires_configuration_stage_before_any_migration_or_seeding(): void
     {
         $this->clearPriorInstallerLifecycleFixture();
@@ -663,6 +662,9 @@ class InstallerTest extends TestCase
         $this->assertTrue($lock->acquireProcessLock());
 
         // Simulasikan proses sebelumnya mati lebih dari TTL.
+        $payload = json_decode((string) file_get_contents($lock->activePath()), true);
+        $payload['pid'] = $this->deadProcessId();
+        file_put_contents($lock->activePath(), json_encode($payload));
         touch($lock->activePath(), time() - 2000);
 
         $nonce = $this->freshNonce();
@@ -844,6 +846,94 @@ class InstallerTest extends TestCase
         $this->assertSame(base64_decode(substr($permanentKey, 7), true), $this->app['encrypter']->getKey());
     }
 
+    public function test_configure_with_stale_config_cache_then_rebooted_admin_installs_and_final_locks(): void
+    {
+        $this->enableTestDatabaseTarget();
+        $this->bindFakeInspector();
+        $this->enforceCsrfDuringTests();
+
+        // Konfigurasi cache lama (bootstrap/cache/config.php saat produksi)
+        // yang berisi nilai pra-instalasi. Cache seperti ini dimuat Laravel
+        // menggantikan config/*.php + .env pada bootstrap berikutnya.
+        $cachePath = $this->tempDir.DIRECTORY_SEPARATOR.'config-cache.php';
+        file_put_contents(
+            $cachePath,
+            "<?php return ['app' => ['key' => ''], 'database' => ['default' => 'mysql', 'connections' => ['mysql' => ['database' => 'rt_rw_digital_test', 'password' => 'stale-cached-password']]]];\n",
+        );
+        $this->assertFileExists($cachePath);
+
+        config([
+            'app.key' => '',
+            'session.driver' => 'database',
+            'session.connection' => 'mysql',
+        ]);
+
+        $initial = $this->get('/install');
+        $initial->assertOk();
+        $csrfToken = $this->extractCsrfToken((string) $initial->getContent());
+        $nonce = $this->extractNonce((string) $initial->getContent());
+        $initialSessionCookie = $this->sessionCookieValue($initial);
+
+        $this->withUnencryptedCookie((string) config('session.cookie'), $initialSessionCookie);
+        $configured = $this->withCredentials()->postJson('/install/configure', array_merge($this->dbParams(), [
+            '_token' => $csrfToken,
+            'nonce' => $nonce,
+        ]));
+
+        $configured->assertOk();
+        $configured->assertJsonPath('status', 'configured');
+
+        // Cache konfigurasi lama harus sudah dibuang oleh tahap configure,
+        // jauh sebelum migrasi/seeder dijalankan pada tahap admin.
+        $this->assertFileDoesNotExist(
+            $cachePath,
+            'Configure must drop the stale cached configuration so the next bootstrap reads the new .env.',
+        );
+
+        $envValues = Dotenv::parse((string) file_get_contents($this->tempDir.DIRECTORY_SEPARATOR.'.env'));
+        $this->assertSame('rt_rw_digital_test', $envValues['DB_DATABASE'] ?? null);
+        $this->assertNotEmpty($envValues['APP_KEY'] ?? null);
+        $permanentKey = (string) $envValues['APP_KEY'];
+        $configuredCookie = $this->sessionCookieValue($configured);
+
+        // Lintas bootstrap: aplikasi dibuat ulang. Karena cache lama sudah
+        // dibuang, bootstrap baru membaca konfigurasi dari .env yang baru
+        // ditulis (di sini diterapkan eksplisit dari nilai .env tersebut,
+        // sebagaimana proses PHP baru memuatnya dari file).
+        $this->refreshInstallerApplication($permanentKey, true, true);
+        $this->bindFakeInspector();
+
+        config([
+            'database.default' => $envValues['DB_CONNECTION'] ?? 'mysql',
+            'database.connections.mysql.driver' => 'mysql',
+            'database.connections.mysql.url' => null,
+            'database.connections.mysql.host' => $envValues['DB_HOST'] ?? null,
+            'database.connections.mysql.port' => $envValues['DB_PORT'] ?? null,
+            'database.connections.mysql.database' => $envValues['DB_DATABASE'] ?? null,
+            'database.connections.mysql.username' => $envValues['DB_USERNAME'] ?? null,
+            'database.connections.mysql.password' => $envValues['DB_PASSWORD'] ?? null,
+            'database.connections.mysql.unix_socket' => '',
+        ]);
+
+        $this->withUnencryptedCookie((string) config('session.cookie'), $configuredCookie);
+
+        $installed = $this->withCredentials()->postJson('/install/admin', array_merge(
+            $this->adminPayload((string) $configured->json('nonce')),
+            ['_token' => $csrfToken],
+        ));
+
+        $installed->assertOk();
+        $installed->assertJsonPath('status', 'installed');
+        $installed->assertJsonPath('username', 'ketua.rw');
+        $installed->assertJsonPath('rw_code', 'RW01');
+
+        $lock = InstallerLock::fromConfig();
+        $this->assertFileExists($lock->finalPath());
+        $this->assertFileDoesNotExist($lock->activePath());
+        $this->assertFileDoesNotExist($cachePath);
+        $this->assertFileDoesNotExist($this->tempDir.DIRECTORY_SEPARATOR.'installer.key');
+    }
+
     public function test_installer_rate_limit_survives_application_reboots(): void
     {
         for ($request = 0; $request < 11; $request++) {
@@ -962,6 +1052,7 @@ class InstallerTest extends TestCase
     {
         config([
             'installer.env_path' => $this->tempDir.DIRECTORY_SEPARATOR.'.env',
+            'installer.config_cache_path' => $this->tempDir.DIRECTORY_SEPARATOR.'config-cache.php',
             'installer.lock_dir' => $this->tempDir,
             'installer.bootstrap_key_path' => $this->tempDir.DIRECTORY_SEPARATOR.'installer.key',
             'installer.allow_test_database' => false,
@@ -1201,5 +1292,14 @@ class InstallerTest extends TestCase
         }
 
         @rmdir($directory);
+    }
+
+    private function deadProcessId(): int
+    {
+        $process = proc_open([PHP_BINARY, '-r', 'exit(0);'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        $pid = (int) (proc_get_status($process)['pid'] ?? 0);
+        proc_close($process);
+
+        return $pid;
     }
 }

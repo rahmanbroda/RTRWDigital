@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+use RuntimeException;
 use Throwable;
 
 class InstallController extends Controller
@@ -104,6 +105,21 @@ class InstallController extends Controller
 
         $envValues = $this->buildEnvValues($data, $params, $appUrl, $frontendUrl, $appKey, $identityKey, $hmacKey);
 
+        // Drop any previously cached configuration BEFORE persisting the new
+        // .env: bootstrap/cache/config.php (when present) is loaded instead
+        // of config/*.php + .env on the next bootstrap, so a stale cache
+        // would make the admin stage read pre-installation database settings
+        // and fail its runtime-target validation. Failing here leaves the
+        // existing .env untouched and makes no database changes.
+        try {
+            $this->dropStaleConfigCache();
+        } catch (Throwable) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Cache konfigurasi lama tidak dapat dibersihkan. Jalankan config:clear lalu ulangi konfigurasi.',
+            ], 500);
+        }
+
         try {
             (new EnvFileWriter((string) config('installer.env_path')))->write($envValues);
         } catch (Throwable) {
@@ -114,6 +130,8 @@ class InstallController extends Controller
         }
 
         $this->applyRuntimeConfig($data, $params, $appUrl, $appKey, $identityKey, $hmacKey);
+
+        $this->reloadRuntimeConfig($envValues);
 
         try {
             $this->verifyRuntimeDatabaseConnection($params['database']);
@@ -365,6 +383,80 @@ class InstallController extends Controller
         if (InstallerLock::fromConfig()->isFinal()) {
             abort(404);
         }
+    }
+
+    /**
+     * Hapus cache konfigurasi lama agar request berikutnya tidak lagi membaca
+     * konfigurasi pra-instalasi dari bootstrap/cache/config.php.
+     */
+    private function dropStaleConfigCache(): void
+    {
+        $path = (string) config('installer.config_cache_path', base_path('bootstrap/cache/config.php'));
+
+        if (! is_file($path)) {
+            return;
+        }
+
+        if (! @unlink($path)) {
+            throw new RuntimeException('Cache konfigurasi lama tidak dapat dihapus.');
+        }
+    }
+
+    /**
+     * Refresh the in-process values that applyRuntimeConfig() does not set
+     * from the just-written .env, so the remainder of this request and any
+     * subsequent request in the same process observe the new configuration.
+     * Database connection, APP_KEY, and identity keys are already applied
+     * (with connection purge/change detection) by applyRuntimeConfig();
+     * session/cache/queue drivers are intentionally left alone here because
+     * the installer middleware owns them for the current request and the
+     * next bootstrap reads them from .env now that the stale cache is gone.
+     *
+     * @param  array<string, string|int|bool|null>  $envValues
+     */
+    private function reloadRuntimeConfig(array $envValues): void
+    {
+        $mapping = [
+            'APP_NAME' => 'app.name',
+            'APP_ENV' => 'app.env',
+            'FRONTEND_URL' => 'installer.frontend_url',
+            'SANCTUM_STATEFUL_DOMAINS' => 'sanctum.stateful',
+            'MAIL_MAILER' => 'mail.default',
+            'MAIL_HOST' => 'mail.mailers.smtp.host',
+            'MAIL_PORT' => 'mail.mailers.smtp.port',
+            'MAIL_USERNAME' => 'mail.mailers.smtp.username',
+            'MAIL_PASSWORD' => 'mail.mailers.smtp.password',
+            'MAIL_ENCRYPTION' => 'mail.mailers.smtp.encryption',
+        ];
+
+        $config = [];
+
+        foreach ($mapping as $envKey => $configKey) {
+            if (! array_key_exists($envKey, $envValues)) {
+                continue;
+            }
+
+            $value = $envValues[$envKey];
+
+            if ($envKey === 'SANCTUM_STATEFUL_DOMAINS') {
+                $config[$configKey] = $value === null
+                    ? []
+                    : array_values(array_filter(array_map('trim', explode(',', (string) $value))));
+
+                continue;
+            }
+
+            $config[$configKey] = $value === null ? null : (string) $value;
+        }
+
+        if (array_key_exists('FRONTEND_URL', $envValues)) {
+            $frontendUrl = $envValues['FRONTEND_URL'];
+            $config['cors.allowed_origins'] = $frontendUrl === null || trim((string) $frontendUrl) === ''
+                ? []
+                : [(string) $frontendUrl];
+        }
+
+        config($config);
     }
 
     private function runMigrations(): void
