@@ -72,6 +72,17 @@ final class InstallerLock
 
         $this->ownerToken = $token;
 
+        // A final lock may have been created between the initial check above
+        // and acquiring the process lock (e.g. another request finished the
+        // installation in between). Never hand out the process lock once
+        // installation is complete: release what was just acquired (the
+        // token-checked removal cannot delete a later owner's lock) and fail.
+        if ($this->isFinal()) {
+            $this->releaseProcessLock();
+
+            return false;
+        }
+
         return true;
     }
 
